@@ -68,6 +68,7 @@ bool setupMode = false;
 bool setupApTimedOut = false;
 bool bootCounterReset = false;
 bool networkServicesStarted = false;
+bool mdnsHttpServiceRegistered = false;
 bool restartInfoRecorded = false;
 int bootSequenceCount = 0;
 unsigned long bootStartedAt = 0;
@@ -2312,7 +2313,10 @@ bool startMDNS()
 {
     if (MDNS.begin(MDNS_HOSTNAME)) {
 
-        MDNS.addService("http", "tcp", 80);
+        if (!mdnsHttpServiceRegistered) {
+            MDNS.addService("http", "tcp", 80);
+            mdnsHttpServiceRegistered = true;
+        }
 
         Serial.print("mDNS aktiv: http://");
         Serial.print(MDNS_HOSTNAME);

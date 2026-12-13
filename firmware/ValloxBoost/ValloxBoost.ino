@@ -5181,15 +5181,8 @@ void loop()
             setupMode = false;
             setupApTimedOut = true;
 
-            String ssid;
-            String password;
-            if (loadConfig(ssid, password)) {
-                lastWiFiReconnectAttempt = now;
-                startNormalWiFiAttempt(1);
-                Serial.println("WLAN-Verbindungsversuch mit gespeicherten Daten gestartet.");
-            } else {
-                Serial.println("Keine WLAN-Daten gespeichert. Setup-AP bleibt bis zum nächsten bewussten Setup-Aufruf aus.");
-            }
+            lastWiFiReconnectAttempt = now;
+            startNormalWiFiAttempt(1);
         }
     }
 

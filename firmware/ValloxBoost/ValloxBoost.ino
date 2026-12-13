@@ -5178,37 +5178,15 @@ void loop()
 
         if (!setupApTimedOut &&
             now - setupApStartedAt >= SETUP_AP_TIMEOUT_MS) {
+            Serial.println("Setup-AP-Zeitlimit erreicht (3 Minuten).");
+            dnsServer.stop();
+            WiFi.softAPdisconnect(true);
+            WiFi.mode(WIFI_STA);
+            setupMode = false;
+            setupApTimedOut = true;
 
-            // Ohne gespeicherte WLAN-SSID muss der Setup-AP
-            // erreichbar bleiben, damit das Gerät eingerichtet
-            // werden kann.
-            preferences.begin("wifi", true);
-            bool hasStoredWiFiSSID =
-                !preferences.getString("ssid", "").isEmpty();
-            preferences.end();
-
-            if (hasStoredWiFiSSID) {
-
-                Serial.println("Setup-AP-Zeitlimit erreicht (3 Minuten).");
-                dnsServer.stop();
-                WiFi.softAPdisconnect(true);
-                WiFi.mode(WIFI_STA);
-                setupMode = false;
-                setupApTimedOut = true;
-
-                lastWiFiReconnectAttempt = now;
-                startNormalWiFiAttempt(1);
-
-            } else {
-
-                Serial.println(
-                    "Kein WLAN gespeichert – Setup-AP bleibt aktiv."
-                );
-
-                // Timeout nur einmal behandeln. Der AP bleibt
-                // bis zur erfolgreichen Einrichtung erreichbar.
-                setupApTimedOut = true;
-            }
+            lastWiFiReconnectAttempt = now;
+            startNormalWiFiAttempt(1);
         }
     }
 

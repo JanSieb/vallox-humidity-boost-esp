@@ -4987,6 +4987,11 @@ void processNormalWiFiConnection(unsigned long now)
 
 void WiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info)
 {
+    if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
+        normalWiFiAttempt = 0;
+        normalWiFiResetPending = false;
+    }
+
     if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
         networkServicesStarted = false;
         if (!setupMode && normalWiFiAttempt == 0) {
@@ -5193,6 +5198,9 @@ void loop()
         processGraphHistory();
 
         if (WiFi.status() == WL_CONNECTED) {
+            normalWiFiAttempt = 0;
+            normalWiFiResetPending = false;
+
             if (!networkServicesStarted) {
                 networkServicesStarted = true;
                 startSystemTime();

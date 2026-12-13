@@ -48,7 +48,8 @@ const byte DNS_PORT = 53;
 
 const char* MDNS_HOSTNAME = "vallox-boost";
 
-const unsigned long WIFI_TIMEOUT_MS = 15000;
+const unsigned long WIFI_TIMEOUT_MS = 5000;
+const unsigned long WIFI_RETRY_RESET_DELAY_MS = 500;
 
 const char* NTP_SERVER_1 = "pool.ntp.org";
 const char* NTP_SERVER_2 = "time.nist.gov";
@@ -67,11 +68,16 @@ bool setupMode = false;
 bool setupApTimedOut = false;
 bool bootCounterReset = false;
 bool networkServicesStarted = false;
+bool mdnsHttpServiceRegistered = false;
 bool restartInfoRecorded = false;
 int bootSequenceCount = 0;
 unsigned long bootStartedAt = 0;
 unsigned long setupApStartedAt = 0;
 unsigned long lastWiFiReconnectAttempt = 0;
+unsigned long normalWiFiAttemptStartedAt = 0;
+unsigned long normalWiFiResetStartedAt = 0;
+int normalWiFiAttempt = 0;
+bool normalWiFiResetPending = false;
 
 bool valloxScanActive = false;
 int valloxScanCurrent = 1;
@@ -846,16 +852,11 @@ void checkDailyReboot()
 void cleanupHumidityHistory()
 {
     unsigned long now = millis();
+    unsigned long historyAgeMs = getHistoryRetentionMs();
 
     int writeIndex = 0;
 
     for (int i = 0; i < humidityHistoryCount; i++) {
-
-        // Ein zusätzliches Messintervall hält den Randwert fest,
-        // bis die Historie den gesamten Vergleichszeitraum abdeckt.
-        unsigned long historyAgeMs =
-            (boostConfig.historyMinutes * 60UL +
-             boostConfig.intervalSeconds) * 1000UL;
 
         if (now - humidityHistory[i].timestamp
             <= historyAgeMs) {
@@ -2049,18 +2050,30 @@ void saveBoostConfig()
     boostPreferences.end();
 }
 
+unsigned long getHistoryRetentionMs()
+{
+    return (
+        boostConfig.historyMinutes * 60UL
+        + 2UL * boostConfig.intervalSeconds
+        + 30UL
+    ) * 1000UL;
+}
+
+
 int getRequiredHistorySamples()
 {
     unsigned long interval =
         boostConfig.intervalSeconds;
 
-    unsigned long historySeconds =
-        boostConfig.historyMinutes * 60UL;
+    unsigned long retentionSeconds =
+        boostConfig.historyMinutes * 60UL
+        + 2UL * interval
+        + 30UL;
 
     int requiredSamples =
-        (historySeconds + interval - 1) / interval;
+        (retentionSeconds + interval - 1) / interval;
 
-    return requiredSamples + 2;
+    return requiredSamples + 1;
 }
 
 
@@ -2300,7 +2313,10 @@ bool startMDNS()
 {
     if (MDNS.begin(MDNS_HOSTNAME)) {
 
-        MDNS.addService("http", "tcp", 80);
+        if (!mdnsHttpServiceRegistered) {
+            MDNS.addService("http", "tcp", 80);
+            mdnsHttpServiceRegistered = true;
+        }
 
         Serial.print("mDNS aktiv: http://");
         Serial.print(MDNS_HOSTNAME);
@@ -4891,10 +4907,109 @@ void startWebServer()
 }
 
 
+void startNormalWiFiAttempt(int attempt)
+{
+    String ssid;
+    String password;
+
+    if (!loadConfig(ssid, password)) {
+        Serial.println("Keine WLAN-Konfiguration für Verbindungsversuch vorhanden.");
+        normalWiFiAttempt = 0;
+        normalWiFiResetPending = false;
+        lastWiFiReconnectAttempt = millis();
+        return;
+    }
+
+    normalWiFiAttempt = attempt;
+    normalWiFiAttemptStartedAt = millis();
+
+    Serial.println();
+    Serial.print("Starte normalen WLAN-Verbindungsversuch ");
+    Serial.print(attempt);
+    Serial.println(" von 2 (nicht blockierend).");
+
+    WiFi.begin(ssid.c_str(), password.c_str());
+}
+
+
+void processNormalWiFiConnection(unsigned long now)
+{
+    if (setupMode) {
+        return;
+    }
+
+    if (WiFi.status() == WL_CONNECTED) {
+        normalWiFiAttempt = 0;
+        normalWiFiResetPending = false;
+        return;
+    }
+
+    // Zwischen Versuch 1 und 2 wird die WLAN-Schnittstelle
+    // vollständig zurückgesetzt – ohne den Loop zu blockieren.
+    if (normalWiFiResetPending) {
+        if (now - normalWiFiResetStartedAt >= WIFI_RETRY_RESET_DELAY_MS) {
+            WiFi.mode(WIFI_STA);
+            normalWiFiResetPending = false;
+            normalWiFiResetStartedAt = now;
+            return;
+        }
+        return;
+    }
+
+    if (normalWiFiAttempt == 0 &&
+        normalWiFiResetStartedAt != 0 &&
+        now - normalWiFiResetStartedAt >= 500) {
+        normalWiFiResetStartedAt = 0;
+        startNormalWiFiAttempt(2);
+        return;
+    }
+
+    if (normalWiFiAttempt > 0) {
+        int status = WiFi.status();
+        bool timedOut =
+            now - normalWiFiAttemptStartedAt >= WIFI_TIMEOUT_MS;
+
+        if (status == WL_CONNECT_FAILED || timedOut) {
+            Serial.print("WLAN-Verbindungsversuch ");
+            Serial.print(normalWiFiAttempt);
+            Serial.print(" fehlgeschlagen. Status: ");
+            Serial.println(status);
+
+            if (normalWiFiAttempt == 1) {
+                Serial.println("Setze WLAN vor dem zweiten Versuch vollständig zurück.");
+                normalWiFiAttempt = 0;
+                normalWiFiResetPending = true;
+                normalWiFiResetStartedAt = now;
+                WiFi.mode(WIFI_OFF);
+            } else {
+                Serial.println("Beide WLAN-Verbindungsversuche fehlgeschlagen.");
+                normalWiFiAttempt = 0;
+                lastWiFiReconnectAttempt = now;
+            }
+        }
+        return;
+    }
+
+    if (now - lastWiFiReconnectAttempt >= WIFI_RECONNECT_INTERVAL_MS) {
+        Serial.println("WLAN getrennt – starte erneute Verbindung mit zwei Versuchen.");
+        WiFi.mode(WIFI_STA);
+        startNormalWiFiAttempt(1);
+    }
+}
+
+
 void WiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info)
 {
+    if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
+        normalWiFiAttempt = 0;
+        normalWiFiResetPending = false;
+    }
+
     if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
         networkServicesStarted = false;
+        if (!setupMode && normalWiFiAttempt == 0) {
+            lastWiFiReconnectAttempt = millis();
+        }
         Serial.print(">>> WLAN DISCONNECTED, Reason Code: ");
         Serial.println(info.wifi_sta_disconnected.reason);
     }
@@ -4918,7 +5033,7 @@ void setup()
     // Den persistenten Zähler möglichst früh in jedem Boot erhöhen.
     Preferences bootPreferences;
     bootPreferences.begin("bootseq", false);
-    bootSequenceCount = min(SETUP_BOOT_THRESHOLD, bootPreferences.getInt("count", 0) + 1);
+    bootSequenceCount = min(SETUP_BOOT_THRESHOLD, (int)(bootPreferences.getInt("count", 0) + 1));
     bootPreferences.putInt("count", bootSequenceCount);
     bootPreferences.end();
 
@@ -4984,9 +5099,8 @@ WiFi.onEvent(WiFiEvent);
         Serial.println("Gespeicherte WLAN-Konfiguration gefunden.");
         setupMode = false;
         WiFi.mode(WIFI_STA);
-        WiFi.begin(ssid.c_str(), password.c_str());
         lastWiFiReconnectAttempt = millis();
-        Serial.println("Erster WLAN-Verbindungsversuch gestartet (nicht blockierend).");
+        startNormalWiFiAttempt(1);
     }
 
     startWebServer();
@@ -4997,8 +5111,62 @@ WiFi.onEvent(WiFiEvent);
 // Loop
 // ============================================================
 
+void printMemoryDiagnostics()
+{
+    Serial.println();
+    Serial.println("=== Speicherdiagnose ===");
+
+    Serial.print("Free Heap:       ");
+    Serial.print(ESP.getFreeHeap());
+    Serial.println(" Bytes");
+
+    Serial.print("Max Alloc Heap:  ");
+    Serial.print(ESP.getMaxAllocHeap());
+    Serial.println(" Bytes");
+
+    Serial.print("WiFi RSSI:       ");
+    if (WiFi.status() == WL_CONNECTED) {
+        Serial.print(WiFi.RSSI());
+        Serial.println(" dBm");
+    } else {
+        Serial.println("nicht verbunden");
+    }
+
+    unsigned long uptimeSeconds = millis() / 1000UL;
+    unsigned long days = uptimeSeconds / 86400UL;
+    unsigned long hours = (uptimeSeconds % 86400UL) / 3600UL;
+    unsigned long minutes = (uptimeSeconds % 3600UL) / 60UL;
+    unsigned long seconds = uptimeSeconds % 60UL;
+
+    Serial.print("Uptime:          ");
+    Serial.print(days);
+    Serial.print("d ");
+    if (hours < 10) Serial.print("0");
+    Serial.print(hours);
+    Serial.print(":");
+    if (minutes < 10) Serial.print("0");
+    Serial.print(minutes);
+    Serial.print(":");
+    if (seconds < 10) Serial.print("0");
+    Serial.println(seconds);
+}
+
+
+void processSerialCommands()
+{
+    while (Serial.available() > 0) {
+        char command = Serial.read();
+
+        if (command == 'm' || command == 'M') {
+            printMemoryDiagnostics();
+        }
+    }
+}
+
+
 void loop()
 {
+    processSerialCommands();
     const unsigned long now = millis();
 
     if (!bootCounterReset &&
@@ -5026,15 +5194,8 @@ void loop()
             setupMode = false;
             setupApTimedOut = true;
 
-            String ssid;
-            String password;
-            if (loadConfig(ssid, password)) {
-                WiFi.begin(ssid.c_str(), password.c_str());
-                lastWiFiReconnectAttempt = now;
-                Serial.println("WLAN-Verbindungsversuch mit gespeicherten Daten gestartet.");
-            } else {
-                Serial.println("Keine WLAN-Daten gespeichert. Setup-AP bleibt bis zum nächsten bewussten Setup-Aufruf aus.");
-            }
+            lastWiFiReconnectAttempt = now;
+            startNormalWiFiAttempt(1);
         }
     }
 
@@ -5043,6 +5204,9 @@ void loop()
         processGraphHistory();
 
         if (WiFi.status() == WL_CONNECTED) {
+            normalWiFiAttempt = 0;
+            normalWiFiResetPending = false;
+
             if (!networkServicesStarted) {
                 networkServicesStarted = true;
                 startSystemTime();
@@ -5054,16 +5218,7 @@ void loop()
             updateHumidityHistory();
         } else {
             networkServicesStarted = false;
-            if (now - lastWiFiReconnectAttempt >= WIFI_RECONNECT_INTERVAL_MS) {
-                String ssid;
-                String password;
-                if (loadConfig(ssid, password)) {
-                    Serial.println("WLAN getrennt – neuer Verbindungsversuch.");
-                    WiFi.mode(WIFI_STA);
-                    WiFi.begin(ssid.c_str(), password.c_str());
-                }
-                lastWiFiReconnectAttempt = now;
-            }
+            processNormalWiFiConnection(now);
         }
     }
 

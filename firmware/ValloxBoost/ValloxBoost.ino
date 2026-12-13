@@ -49,7 +49,7 @@ const byte DNS_PORT = 53;
 const char* MDNS_HOSTNAME = "vallox-boost";
 
 const unsigned long WIFI_TIMEOUT_MS = 5000;
-const unsigned long WIFI_RETRY_RESET_DELAY_MS = 250;
+const unsigned long WIFI_RETRY_RESET_DELAY_MS = 500;
 
 const char* NTP_SERVER_1 = "pool.ntp.org";
 const char* NTP_SERVER_2 = "time.nist.gov";
@@ -4950,8 +4950,17 @@ void processNormalWiFiConnection(unsigned long now)
         if (now - normalWiFiResetStartedAt >= WIFI_RETRY_RESET_DELAY_MS) {
             WiFi.mode(WIFI_STA);
             normalWiFiResetPending = false;
-            startNormalWiFiAttempt(2);
+            normalWiFiResetStartedAt = now;
+            return;
         }
+        return;
+    }
+
+    if (normalWiFiAttempt == 0 &&
+        normalWiFiResetStartedAt != 0 &&
+        now - normalWiFiResetStartedAt >= 500) {
+        normalWiFiResetStartedAt = 0;
+        startNormalWiFiAttempt(2);
         return;
     }
 

@@ -76,7 +76,7 @@ Beim ersten Start ohne gespeicherte WLAN-Daten stellt der ESP einen Setup-Access
 - WLAN-Passwort: `vallox123` (für alle Geräte gleich)
 - Setup-Adresse: `http://192.168.4.1`
 
-Der Setup-Access-Point wird nach spätestens 3 Minuten abgeschaltet. Sind WLAN-Daten gespeichert, versucht der ESP danach die Verbindung mit diesen Daten. Bei einem normalen WLAN-Verbindungsverlust versucht er unbegrenzt alle 30 Sekunden erneut, sich zu verbinden. Ein fehlgeschlagener Verbindungsversuch aktiviert niemals automatisch den Setup-AP. Hinweise dazu stehen unter [Sicherheit und Grenzen](docs/security.md).
+Der Setup-Access-Point wird nach spätestens 3 Minuten abgeschaltet. Sind WLAN-Daten gespeichert, versucht der ESP danach die Verbindung mit diesen Daten. Bei einem normalen WLAN-Verbindungsverlust startet er alle 30 Sekunden einen Verbindungszyklus mit zwei Versuchen. Jeder Versuch hat ein Zeitlimit von 5 Sekunden. Scheitert der erste Versuch, wird die WLAN-Schnittstelle vollständig ausgeschaltet, nach 500 ms wieder als Client aktiviert und der zweite Versuch gestartet. Scheitern beide Versuche, beginnt nach 30 Sekunden ein neuer Zyklus. Ein fehlgeschlagener Verbindungsversuch aktiviert niemals automatisch den Setup-AP. Hinweise dazu stehen unter [Sicherheit und Grenzen](docs/security.md).
 
 ## Standardwerte
 

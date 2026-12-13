@@ -19,6 +19,11 @@ Diese Checkliste ist für die Inbetriebnahme eines neuen ESP32 und für Tests na
 - [ ] Weboberfläche über die IP-Adresse erreichbar
 - [ ] mDNS-Adresse `http://vallox-boost.local/` erreichbar, sofern das Netzwerk mDNS unterstützt
 - [ ] Gespeicherte WLAN-Daten bleiben nach einem Neustart erhalten
+- [ ] Nach einem fehlgeschlagenen ersten WLAN-Verbindungsversuch wird die WLAN-Schnittstelle vollständig zurückgesetzt
+- [ ] Der zweite Verbindungsversuch startet nach der 500-ms-Wartezeit und kann erfolgreich verbinden
+- [ ] Scheitern beide Versuche, beginnt nach 30 Sekunden ein neuer Verbindungszyklus
+- [ ] Nach einem vollständigen WLAN-Ausfall verbindet sich der ESP nach Wiederherstellung des Netzwerks selbstständig erneut
+- [ ] Serielle Speicherdiagnose mit `m` oder `M` liefert Heap, maximalen Heap-Block, WLAN-RSSI und Uptime
 
 ## Vallox-Verbindung
 

@@ -10,6 +10,10 @@
 - Setup-Access-Point mit gemeinsamem Passwort `vallox123` und maximal 3 Minuten Laufzeit.
 - Nach Ablauf des Setup-AP erneuter Verbindungsversuch mit gespeicherten WLAN-Daten.
 - Unbegrenzte, nicht blockierende WLAN-Wiederverbindungsversuche im Abstand von 30 Sekunden; kein automatischer Wechsel in den Setup-Modus bei WLAN-Ausfall.
+- WLAN-Verbindungsaufbau mit zwei zeitbegrenzten Versuchen: Nach einem fehlgeschlagenen ersten Versuch wird die WLAN-Schnittstelle vollständig zurückgesetzt; der zweite Versuch startet nach 500 ms. Nach zwei Fehlversuchen beginnt nach 30 Sekunden ein neuer Zyklus.
+- Zeitliche Prüfung und Verwaltung der Feuchte-Vergleichshistorie verbessert.
+- mDNS-Dienstregistrierung gegen wiederholte Initialisierung bei erneutem Netzwerkaufbau abgesichert.
+- Serielle Speicherdiagnose ergänzt: Mit `m` oder `M` lassen sich freier Heap, maximal zusammenhängender Heap-Block, WLAN-RSSI und Uptime ausgeben.
 
 - BOOST-Freigabe erst bei mindestens 5 erfolgreichen Messwerten und vollständiger zeitlicher Abdeckung der Vergleichshistorie.
 - Hauptseiten-Schaltfläche **END BOOST NOW** beendet einen laufenden BOOST und sperrt die automatische Wiedereinschaltung bis zur ursprünglichen Ausschaltschwelle.

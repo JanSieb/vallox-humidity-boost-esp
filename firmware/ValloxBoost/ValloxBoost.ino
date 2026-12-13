@@ -846,16 +846,11 @@ void checkDailyReboot()
 void cleanupHumidityHistory()
 {
     unsigned long now = millis();
+    unsigned long historyAgeMs = getHistoryRetentionMs();
 
     int writeIndex = 0;
 
     for (int i = 0; i < humidityHistoryCount; i++) {
-
-        // Ein zusätzliches Messintervall hält den Randwert fest,
-        // bis die Historie den gesamten Vergleichszeitraum abdeckt.
-        unsigned long historyAgeMs =
-            (boostConfig.historyMinutes * 60UL +
-             boostConfig.intervalSeconds) * 1000UL;
 
         if (now - humidityHistory[i].timestamp
             <= historyAgeMs) {
@@ -2049,18 +2044,30 @@ void saveBoostConfig()
     boostPreferences.end();
 }
 
+unsigned long getHistoryRetentionMs()
+{
+    return (
+        boostConfig.historyMinutes * 60UL
+        + 2UL * boostConfig.intervalSeconds
+        + 30UL
+    ) * 1000UL;
+}
+
+
 int getRequiredHistorySamples()
 {
     unsigned long interval =
         boostConfig.intervalSeconds;
 
-    unsigned long historySeconds =
-        boostConfig.historyMinutes * 60UL;
+    unsigned long retentionSeconds =
+        boostConfig.historyMinutes * 60UL
+        + 2UL * interval
+        + 30UL;
 
     int requiredSamples =
-        (historySeconds + interval - 1) / interval;
+        (retentionSeconds + interval - 1) / interval;
 
-    return requiredSamples + 2;
+    return requiredSamples + 1;
 }
 
 
@@ -4997,8 +5004,62 @@ WiFi.onEvent(WiFiEvent);
 // Loop
 // ============================================================
 
+void printMemoryDiagnostics()
+{
+    Serial.println();
+    Serial.println("=== Speicherdiagnose ===");
+
+    Serial.print("Free Heap:       ");
+    Serial.print(ESP.getFreeHeap());
+    Serial.println(" Bytes");
+
+    Serial.print("Max Alloc Heap:  ");
+    Serial.print(ESP.getMaxAllocHeap());
+    Serial.println(" Bytes");
+
+    Serial.print("WiFi RSSI:       ");
+    if (WiFi.status() == WL_CONNECTED) {
+        Serial.print(WiFi.RSSI());
+        Serial.println(" dBm");
+    } else {
+        Serial.println("nicht verbunden");
+    }
+
+    unsigned long uptimeSeconds = millis() / 1000UL;
+    unsigned long days = uptimeSeconds / 86400UL;
+    unsigned long hours = (uptimeSeconds % 86400UL) / 3600UL;
+    unsigned long minutes = (uptimeSeconds % 3600UL) / 60UL;
+    unsigned long seconds = uptimeSeconds % 60UL;
+
+    Serial.print("Uptime:          ");
+    Serial.print(days);
+    Serial.print("d ");
+    if (hours < 10) Serial.print("0");
+    Serial.print(hours);
+    Serial.print(":");
+    if (minutes < 10) Serial.print("0");
+    Serial.print(minutes);
+    Serial.print(":");
+    if (seconds < 10) Serial.print("0");
+    Serial.println(seconds);
+}
+
+
+void processSerialCommands()
+{
+    while (Serial.available() > 0) {
+        char command = Serial.read();
+
+        if (command == 'm' || command == 'M') {
+            printMemoryDiagnostics();
+        }
+    }
+}
+
+
 void loop()
 {
+    processSerialCommands();
     const unsigned long now = millis();
 
     if (!bootCounterReset &&

@@ -53,7 +53,7 @@ const byte DNS_PORT = 53;
 
 const char* MDNS_HOSTNAME = "vallox-boost";
 
-const char* FIRMWARE_VERSION = "1.1.2";
+const char* FIRMWARE_VERSION = "1.1.3";
 const char* FIRMWARE_BUILD_ID = __DATE__ " " __TIME__;
 const char* OTA_MANIFEST_URL = "https://raw.githubusercontent.com/JanSieb/vallox-humidity-boost-esp/feature/ota-rollback-validation/ota/latest.json";
 
@@ -263,6 +263,10 @@ bool otaWifiHealthy = false;
 bool otaValloxHealthy = false;
 unsigned long otaHealthCheckStartedAt = 0;
 const unsigned long OTA_HEALTH_TIMEOUT_MS = 120000UL;
+
+// NUR für den gezielten Rollback-Test auf dem Feature-Branch aktivieren.
+// Die Kandidatenfirmware wird absichtlich nicht bestätigt und muss zurückrollen.
+const bool OTA_TEST_FORCE_ROLLBACK = true;
 
 bool otaUpdateAvailable = false;
 bool otaCheckDone = false;
@@ -5964,7 +5968,7 @@ void processOtaHealthCheck()
         return;
     }
 
-    if (otaWifiHealthy && otaValloxHealthy) {
+    if (!OTA_TEST_FORCE_ROLLBACK && otaWifiHealthy && otaValloxHealthy) {
         Serial.println("OTA-Prüfung erfolgreich. Firmware wird dauerhaft bestätigt.");
 
         esp_err_t result =
@@ -5983,7 +5987,11 @@ void processOtaHealthCheck()
     }
 
     if (millis() - otaHealthCheckStartedAt >= OTA_HEALTH_TIMEOUT_MS) {
-        Serial.println("OTA-Prüfung fehlgeschlagen: Health-Check-Zeitlimit überschritten.");
+        if (OTA_TEST_FORCE_ROLLBACK) {
+            Serial.println("OTA-TEST: Gültigkeitsbestätigung absichtlich verweigert.");
+        } else {
+            Serial.println("OTA-Prüfung fehlgeschlagen: Health-Check-Zeitlimit überschritten.");
+        }
         Serial.print("WLAN erfolgreich: ");
         Serial.println(otaWifiHealthy ? "ja" : "nein");
         Serial.print("Vallox-Feuchteantwort erfolgreich: ");

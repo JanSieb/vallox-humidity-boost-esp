@@ -268,6 +268,14 @@ const unsigned long OTA_HEALTH_TIMEOUT_MS = 120000UL;
 // Die Kandidatenfirmware wird absichtlich nicht bestätigt und muss zurückrollen.
 const bool OTA_TEST_FORCE_ROLLBACK = true;
 
+// Arduino-Core 3.3.7 bestätigt OTA-Images standardmäßig bereits in initArduino(),
+// also noch vor setup(). Diese starke Implementierung überschreibt den Weak-Hook
+// des Cores und verschiebt die Entscheidung in unseren eigenen Health-Check.
+bool verifyRollbackLater()
+{
+    return true;
+}
+
 const char* otaImageStateName(esp_ota_img_states_t state);
 
 bool otaUpdateAvailable = false;

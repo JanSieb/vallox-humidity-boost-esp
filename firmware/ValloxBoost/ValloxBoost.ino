@@ -3879,7 +3879,7 @@ bool getSafeRollbackTarget(const esp_partition_t** targetOut, String& targetVers
 
 void checkOtaManifest()
 {
-    if (WiFi.status() != WL_CONNECTED || otaUpdateRunning) return;
+    if (WiFi.status() != WL_CONNECTED || otaUpdateRunning || otaHealthCheckActive) return;
 
     struct tm currentTime;
     if (!getSystemTime(currentTime)) {
@@ -4011,7 +4011,7 @@ void handleOtaCheck()
         return;
     }
 
-    if (boostState != BOOST_NORMAL || otaUpdateRunning) {
+    if (boostState != BOOST_NORMAL || otaUpdateRunning || otaHealthCheckActive) {
         server.send(409, "application/json", "{\"error\":\"Update-Prüfung derzeit nicht möglich.\"}");
         return;
     }
@@ -4041,7 +4041,8 @@ void handleOtaSkip()
 bool installOtaFirmware()
 {
     if (!otaUpdateAvailable || otaFirmwareUrl.isEmpty() ||
-        boostState != BOOST_NORMAL || WiFi.status() != WL_CONNECTED) {
+        boostState != BOOST_NORMAL || otaHealthCheckActive ||
+        WiFi.status() != WL_CONNECTED) {
         otaCheckError = "Update ist derzeit nicht möglich (WLAN/BOOST-Status).";
         return false;
     }
@@ -4204,7 +4205,7 @@ void handleOtaLater()
 
 void handleOtaRollback()
 {
-    if (otaUpdateRunning || boostState != BOOST_NORMAL) {
+    if (otaUpdateRunning || otaHealthCheckActive || boostState != BOOST_NORMAL) {
         server.send(409, "text/plain", "Rollback derzeit nicht möglich.");
         return;
     }

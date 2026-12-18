@@ -268,6 +268,8 @@ const unsigned long OTA_HEALTH_TIMEOUT_MS = 120000UL;
 // Die Kandidatenfirmware wird absichtlich nicht bestätigt und muss zurückrollen.
 const bool OTA_TEST_FORCE_ROLLBACK = true;
 
+const char* otaImageStateName(esp_ota_img_states_t state);
+
 bool otaUpdateAvailable = false;
 bool otaCheckDone = false;
 bool otaUpdateRunning = false;

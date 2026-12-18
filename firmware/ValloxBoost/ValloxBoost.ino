@@ -4470,6 +4470,62 @@ void handleValloxHomeTest()
 // Webserver: App-Konfiguration
 // ============================================================
 
+void handleVersionManagement()
+{
+    if (setupMode) {
+        server.sendHeader("Location", "/setup");
+        server.send(302, "text/plain", "Weiterleitung");
+        return;
+    }
+
+    String html = pageHeader("Vallox BOOST – Version Management");
+    html += "<div class='card'>";
+    html += "<h1>Version Management</h1>";
+    html += "<h2>Installierte Software</h2>";
+    html += "<p>Version: <strong id='vm-current-version'>-</strong><br>";
+    html += "Installiert am: <strong id='vm-installed-at'>-</strong></p>";
+    html += "<h2>Verfügbare Software</h2>";
+    html += "<p id='vm-available'>Suche nach Updates ...</p>";
+    html += "<p id='vm-error' class='error' style='display:none'></p>";
+    html += "<p><a id='vm-release-notes' class='button secondary' href='#' target='_blank' style='display:none'>Release-Informationen</a></p>";
+    html += "<button id='vm-update' type='button' onclick='vmInstall()' style='display:none'>Update herunterladen und installieren</button>";
+    html += "<div id='vm-update-actions' style='display:none; margin-top:12px;'>";
+    html += "<button type='button' class='secondary' onclick='vmLater()'>Update zurückstellen (24 Stunden)</button> ";
+    html += "<button type='button' class='secondary' onclick='vmSkip()'>Version überspringen</button>";
+    html += "</div>";
+    html += "<p><button type='button' class='secondary' onclick='vmCheck()'>Erneut nach Updates suchen</button></p>";
+    html += "<h2>Wiederherstellung</h2>";
+    html += "<p id='vm-rollback-info'>Prüfe verfügbaren Rückfallstand ...</p>";
+    html += "<button id='vm-rollback' type='button' class='secondary' onclick='vmRollback()' style='display:none'>Rollback auf vorherige Version</button>";
+    html += "<p class='small'>Ein Rollback wird nur angeboten, wenn der andere OTA-Slot nachweislich gültig ist und eine niedrigere Firmware-Version enthält.</p>";
+    html += "<a class='button secondary' href='/config'>Zurück zur App-Konfiguration</a> ";
+    html += "<a class='button secondary' href='/'>Zur Hauptseite</a>";
+    html += "</div>";
+    html += "<script>";
+    html += "function vmRefresh(){fetch('/ota-status').then(r=>r.json()).then(d=>{";
+    html += "document.getElementById('vm-current-version').textContent=d.currentVersion||'-';";
+    html += "document.getElementById('vm-installed-at').textContent=d.installedAt||'Unbekannt';";
+    html += "document.getElementById('vm-available').textContent=d.available?'Version '+d.version+' ist verfügbar.':(d.error||'Kein Update verfügbar.');";
+    html += "document.getElementById('vm-error').style.display=d.error?'block':'none';document.getElementById('vm-error').textContent=d.error||'';";
+    html += "document.getElementById('vm-update').style.display=d.available?'inline-block':'none';";
+    html += "document.getElementById('vm-update-actions').style.display=d.available?'block':'none';";
+    html += "document.getElementById('vm-release-notes').style.display=(d.available&&d.releaseNotesUrl)?'inline-block':'none';";
+    html += "if(d.releaseNotesUrl)document.getElementById('vm-release-notes').href=d.releaseNotesUrl;";
+    html += "document.getElementById('vm-rollback-info').textContent=d.rollbackAvailable?'Vorherige gültige Version: '+d.rollbackVersion:'Kein sicherer Rollback verfügbar. '+(d.rollbackReason||'');";
+    html += "document.getElementById('vm-rollback').style.display=d.rollbackAvailable?'inline-block':'none';";
+    html += "}).catch(()=>{document.getElementById('vm-available').textContent='Versionsstatus momentan nicht erreichbar.';});}";
+    html += "function vmCheck(){fetch('/ota-check',{method:'POST'}).then(()=>vmRefresh());}";
+    html += "function vmInstall(){if(confirm('Firmware-Update jetzt installieren? Der Controller startet danach neu.'))fetch('/ota-update',{method:'POST'}).then(r=>r.text()).then(t=>alert(t));}";
+    html += "function vmLater(){fetch('/ota-later',{method:'POST'}).then(()=>vmRefresh());}";
+    html += "function vmSkip(){if(confirm('Diese Version wirklich überspringen? Erst eine höhere Version wird wieder angeboten.'))fetch('/ota-skip',{method:'POST'}).then(()=>vmRefresh());}";
+    html += "function vmRollback(){if(confirm('Auf die vorherige gültige Firmware zurückschalten? Der Controller startet neu.'))fetch('/ota-rollback',{method:'POST'}).then(r=>r.text()).then(t=>alert(t));}";
+    html += "vmRefresh();setInterval(vmRefresh,30000);";
+    html += "</script>";
+    html += pageFooter();
+    server.send(200, "text/html; charset=utf-8", html);
+}
+
+
 void handleConfig()
 {
     if (setupMode) {
@@ -4580,6 +4636,13 @@ void handleConfig()
     html += "Vallox konfigurieren";
     html += "</a>";
 
+    html += "</div>";
+
+    html += "<div class='card'>";
+    html += "<h2>Software</h2>";
+    html += "<p><b>Version:</b> " + String(FIRMWARE_VERSION);
+    html += "<br><b>Installiert am:</b> " + getFirmwareInstalledAtString() + "</p>";
+    html += "<a class='button' href='/version'>Version Management</a>";
     html += "</div>";
 
     html += "<a class='button secondary' href='/'>Zurück zur Hauptseite</a>";
@@ -5627,6 +5690,9 @@ void startWebServer()
     server.on("/ota-check", HTTP_POST, handleOtaCheck);
     server.on("/ota-skip", HTTP_POST, handleOtaSkip);
     server.on("/ota-update", HTTP_POST, handleOtaUpdate);
+    server.on("/ota-later", HTTP_POST, handleOtaLater);
+    server.on("/ota-rollback", HTTP_POST, handleOtaRollback);
+    server.on("/version", HTTP_GET, handleVersionManagement);
     server.on("/ota-later", HTTP_POST, handleOtaLater);
     server.on("/ota-rollback", HTTP_POST, handleOtaRollback);
 

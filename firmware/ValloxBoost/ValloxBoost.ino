@@ -271,7 +271,7 @@ const bool OTA_TEST_FORCE_ROLLBACK = true;
 // Arduino-Core 3.3.7 bestätigt OTA-Images standardmäßig bereits in initArduino(),
 // also noch vor setup(). Diese starke Implementierung überschreibt den Weak-Hook
 // des Cores und verschiebt die Entscheidung in unseren eigenen Health-Check.
-bool verifyRollbackLater()
+extern "C" bool verifyRollbackLater()
 {
     return true;
 }

@@ -32,7 +32,6 @@
 #include "esp_system.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
-#include "esp_app_desc.h"
 #include "mbedtls/sha256.h"
 #include <NetworkClientSecure.h>
 using namespace websockets;
@@ -3832,6 +3831,7 @@ bool getSafeRollbackTarget(const esp_partition_t** targetOut, String& targetVers
     Preferences prefs;
     prefs.begin("ota", true);
     uint32_t targetAddress = prefs.getUInt("rollbackAddr", 0);
+    targetVersion = prefs.getString("rollbackFrom", "");
     prefs.end();
 
     const esp_partition_t* running = esp_ota_get_running_partition();
@@ -3865,14 +3865,8 @@ bool getSafeRollbackTarget(const esp_partition_t** targetOut, String& targetVers
         return false;
     }
 
-    esp_app_desc_t description;
-    if (esp_ota_get_partition_description(target, &description) != ESP_OK) {
-        reason = "Firmware-Version des Rollback-Slots nicht lesbar.";
-        return false;
-    }
-
-    targetVersion = String(description.version);
-    if (!isVersionNewer(String(FIRMWARE_VERSION), targetVersion)) {
+    if (targetVersion.isEmpty() ||
+        !isVersionNewer(String(FIRMWARE_VERSION), targetVersion)) {
         reason = "Rollback gesperrt: Zielversion ist nicht älter als die laufende Version.";
         return false;
     }
@@ -5693,8 +5687,6 @@ void startWebServer()
     server.on("/ota-later", HTTP_POST, handleOtaLater);
     server.on("/ota-rollback", HTTP_POST, handleOtaRollback);
     server.on("/version", HTTP_GET, handleVersionManagement);
-    server.on("/ota-later", HTTP_POST, handleOtaLater);
-    server.on("/ota-rollback", HTTP_POST, handleOtaRollback);
 
     server.on("/details", HTTP_GET, handleDetails);
 

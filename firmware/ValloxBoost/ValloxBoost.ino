@@ -4335,12 +4335,9 @@ void handleRoot()
     html += "</form>";
     html += "</div>";
 
-    html += "<div class='card' id='ota-card' style='display:none'>";
-    html += "<h2>Firmware-Update</h2>";
-    html += "<p id='ota-message' class='small'>Suche nach Updates ...</p>";
-    html += "<button id='ota-update-button' type='button' onclick='startOtaUpdate()' style='display:none'>Update installieren</button>";
-    html += " <button id='ota-skip-button' type='button' class='secondary' onclick='skipOtaUpdate()' style='display:none'>Version überspringen</button>";
-    html += "<button id='ota-check-button' type='button' class='secondary' onclick='checkOtaNow()'>Erneut prüfen</button>";
+    html += "<div class='card'>";
+    html += "<p class='small'>Version: <strong id='home-firmware-version'>-</strong></p>";
+    html += "<a id='home-update-button' class='button' href='/version' style='display:none; background:#d97706;'>Update verfügbar</a>";
     html += "</div>";
 
     html += "<div class='card'>";
@@ -4364,6 +4361,7 @@ void handleRoot()
     html += "document.getElementById('system-time').textContent = d.systemTime || '-';";
     html += "document.getElementById('last-restart').textContent = d.lastRestart || '-';";
     html += "document.getElementById('next-restart').textContent = d.nextPlannedRestart || '-';";
+    html += "document.getElementById('home-firmware-version').textContent=(d.firmwareVersion||'-')+' ('+(d.firmwareInstalledAt||'Installationszeit unbekannt')+')';";
     html += "document.getElementById('status-error').style.display='none';";
 
     html += "})";
@@ -4372,15 +4370,9 @@ void handleRoot()
     html += "});";    html += "}";
 
     html += "function refreshOtaStatus(){fetch('/ota-status').then(r=>r.json()).then(d=>{";
-    html += "const card=document.getElementById('ota-card');";
-    html += "if(d.available || d.error){card.style.display='block';}";
-    html += "document.getElementById('ota-message').textContent=d.available?'Version '+d.version+' verfügbar (installiert: '+d.currentVersion+').':(d.error||'Firmware aktuell ('+d.currentVersion+').');";
-    html += "document.getElementById('ota-update-button').style.display=d.available?'inline-block':'none';";
-    html += "document.getElementById('ota-skip-button').style.display=d.available?'inline-block':'none';";
+    html += "document.getElementById('home-update-button').style.display=(d.available&&!d.deferred)?'inline-block':'none';";
     html += "}).catch(()=>{});}";
-    html += "function checkOtaNow(){fetch('/ota-check',{method:'POST'}).then(()=>refreshOtaStatus());}";
-    html += "function skipOtaUpdate(){fetch('/ota-skip',{method:'POST'}).then(()=>refreshOtaStatus());}";
-    html += "function startOtaUpdate(){if(!confirm('Firmware jetzt installieren? Der Controller startet anschließend neu.'))return;document.getElementById('ota-message').textContent='Update läuft ...';fetch('/ota-update',{method:'POST'}).then(r=>r.text()).then(t=>{document.getElementById('ota-message').textContent=t;}).catch(()=>{document.getElementById('ota-message').textContent='Update-Verbindung unterbrochen.';});}";
+    html += "refreshOtaStatus();";
     html += "refreshStatus();";
     html += "refreshOtaStatus();";
     html += "setInterval(refreshStatus,2000);";

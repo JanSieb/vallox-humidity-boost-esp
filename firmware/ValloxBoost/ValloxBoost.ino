@@ -4507,7 +4507,7 @@ void handleVersionManagement()
     html += "<button type='button' class='secondary' onclick='vmLater()'>Update zurückstellen (24 Stunden)</button> ";
     html += "<button type='button' class='secondary' onclick='vmSkip()'>Version überspringen</button>";
     html += "</div>";
-    html += "<p><button type='button' class='secondary' onclick='vmCheck()'>Erneut nach Updates suchen</button></p>";
+    html += "<p><button id='vm-check-button' type='button' class='secondary' onclick='vmCheck()'>Erneut nach Updates suchen</button></p>";
     html += "<h2>Wiederherstellung</h2>";
     html += "<p id='vm-rollback-info'>Prüfe verfügbaren Rückfallstand ...</p>";
     html += "<button id='vm-rollback' type='button' class='secondary' onclick='vmRollback()' style='display:none'>Rollback auf vorherige Version</button>";
@@ -4515,6 +4515,7 @@ void handleVersionManagement()
     html += "<a class='button secondary' href='/config'>Zurück zur App-Konfiguration</a> ";
     html += "<a class='button secondary' href='/'>Zur Hauptseite</a>";
     html += "</div>";
+    html += "<style>@keyframes vm-spin{to{transform:rotate(360deg)}}.vm-spinner{display:inline-block;width:12px;height:12px;margin-right:8px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-2px;animation:vm-spin .7s linear infinite}</style>";
     html += "<script>";
     html += "function vmRefresh(){fetch('/ota-status').then(r=>r.json()).then(d=>{";
     html += "document.getElementById('vm-current-version').textContent=d.currentVersion||'-';";
@@ -4528,7 +4529,7 @@ void handleVersionManagement()
     html += "document.getElementById('vm-rollback-info').textContent=d.rollbackAvailable?'Vorherige gültige Version: '+d.rollbackVersion:'Kein sicherer Rollback verfügbar. '+(d.rollbackReason||'');";
     html += "document.getElementById('vm-rollback').style.display=d.rollbackAvailable?'inline-block':'none';";
     html += "}).catch(()=>{document.getElementById('vm-available').textContent='Versionsstatus momentan nicht erreichbar.';});}";
-    html += "function vmCheck(){fetch('/ota-check',{method:'POST'}).then(()=>vmRefresh());}";
+    html += "async function vmCheck(){const b=document.getElementById('vm-check-button');if(b.disabled)return;b.disabled=true;b.innerHTML='<span class=\\\"vm-spinner\\\"></span>Suche nach Updates ...';document.getElementById('vm-available').textContent='Suche nach Updates ...';requestAnimationFrame(async()=>{try{const r=await fetch('/ota-check',{method:'POST'});if(!r.ok){const t=await r.text();throw new Error(t||('HTTP '+r.status));}await vmRefresh();}catch(e){document.getElementById('vm-available').textContent='Update-Prüfung fehlgeschlagen.';document.getElementById('vm-error').style.display='block';document.getElementById('vm-error').textContent=e.message;}finally{b.disabled=false;b.textContent='Erneut nach Updates suchen';}});}";
     html += "function vmInstall(){if(confirm('Firmware-Update jetzt installieren? Der Controller startet danach neu.'))fetch('/ota-update',{method:'POST'}).then(r=>r.text()).then(t=>alert(t));}";
     html += "function vmLater(){fetch('/ota-later',{method:'POST'}).then(()=>vmRefresh());}";
     html += "function vmSkip(){if(confirm('Diese Version wirklich überspringen? Erst eine höhere Version wird wieder angeboten.'))fetch('/ota-skip',{method:'POST'}).then(()=>vmRefresh());}";

@@ -3557,6 +3557,36 @@ void handleGraph()
 // OTA-Update-Infrastruktur
 // ============================================================
 
+bool hasSupportedManifestVersion(const String& json)
+{
+    const String marker = "\"manifest_version\"";
+    int position = json.indexOf(marker);
+    if (position < 0) return false;
+
+    position = json.indexOf(':', position + marker.length());
+    if (position < 0) return false;
+    position++;
+
+    while (position < (int)json.length() &&
+           (json[position] == ' ' || json[position] == '\n' ||
+            json[position] == '\r' || json[position] == '\t')) {
+        position++;
+    }
+
+    if (position >= (int)json.length() || json[position] != '1') return false;
+    position++;
+
+    while (position < (int)json.length() &&
+           (json[position] == ' ' || json[position] == '\n' ||
+            json[position] == '\r' || json[position] == '\t')) {
+        position++;
+    }
+
+    return position < (int)json.length() &&
+           (json[position] == ',' || json[position] == '}');
+}
+
+
 bool extractJsonString(const String& json, const char* key, String& value)
 {
     String marker = String("\"") + key + "\"";
@@ -3665,8 +3695,9 @@ void checkOtaManifest()
     String manifest = http.getString();
     http.end();
 
-    String manifestVersion, channel, board;
+    String channel, board;
     bool valid =
+        hasSupportedManifestVersion(manifest) &&
         extractJsonString(manifest, "version", otaAvailableVersion) &&
         extractJsonString(manifest, "channel", channel) &&
         extractJsonString(manifest, "board", board) &&

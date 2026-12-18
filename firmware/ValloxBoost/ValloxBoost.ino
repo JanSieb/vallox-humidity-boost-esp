@@ -32,6 +32,7 @@
 #include "esp_system.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
+#include "mbedtls/sha256.h"
 using namespace websockets;
 
 
@@ -3804,6 +3805,16 @@ bool installOtaFirmware()
     unsigned long lastDataAt = millis();
     bool writeOk = true;
 
+    mbedtls_sha256_context shaContext;
+    mbedtls_sha256_init(&shaContext);
+    if (mbedtls_sha256_starts(&shaContext, 0) != 0) {
+        mbedtls_sha256_free(&shaContext);
+        esp_ota_abort(otaHandle);
+        http.end();
+        otaCheckError = "SHA-256 konnte nicht initialisiert werden.";
+        return false;
+    }
+
     while (received < (size_t)imageSize) {
         size_t availableBytes = stream->available();
         if (availableBytes == 0) {
@@ -3820,6 +3831,15 @@ bool installOtaFirmware()
         int bytesRead = stream->readBytes(buffer, chunk);
         if (bytesRead <= 0) break;
 
+        if (mbedtls_sha256_update(
+                &shaContext,
+                buffer,
+                (size_t)bytesRead
+            ) != 0) {
+            writeOk = false;
+            break;
+        }
+
         result = esp_ota_write(otaHandle, buffer, bytesRead);
         if (result != ESP_OK) {
             writeOk = false;
@@ -3832,22 +3852,13 @@ bool installOtaFirmware()
 
     http.end();
 
-    if (!writeOk || received != (size_t)imageSize) {
-        esp_ota_abort(otaHandle);
-        otaCheckError = "Firmware-Download unvollständig oder Flash-Schreibfehler.";
-        return false;
-    }
-
-    result = esp_ota_end(otaHandle);
-    if (result != ESP_OK) {
-        otaCheckError = "Firmware-Image ungültig: " + String(esp_err_to_name(result));
-        return false;
-    }
-
     uint8_t digest[32];
-    result = esp_partition_get_sha256(updatePartition, digest);
-    if (result != ESP_OK) {
-        otaCheckError = "SHA-256 der geschriebenen Firmware konnte nicht berechnet werden.";
+    bool hashFinished = mbedtls_sha256_finish(&shaContext, digest) == 0;
+    mbedtls_sha256_free(&shaContext);
+
+    if (!writeOk || received != (size_t)imageSize || !hashFinished) {
+        esp_ota_abort(otaHandle);
+        otaCheckError = "Firmware-Download unvollständig, SHA-256-Fehler oder Flash-Schreibfehler.";
         return false;
     }
 
@@ -3858,7 +3869,14 @@ bool installOtaFirmware()
     String expectedHash = otaFirmwareSha256;
     expectedHash.toLowerCase();
     if (expectedHash != String(digestHex)) {
+        esp_ota_abort(otaHandle);
         otaCheckError = "SHA-256 stimmt nicht überein. Firmware wird nicht aktiviert.";
+        return false;
+    }
+
+    result = esp_ota_end(otaHandle);
+    if (result != ESP_OK) {
+        otaCheckError = "Firmware-Image ungültig: " + String(esp_err_to_name(result));
         return false;
     }
 

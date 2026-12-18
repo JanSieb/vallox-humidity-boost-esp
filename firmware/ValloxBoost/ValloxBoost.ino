@@ -4500,8 +4500,16 @@ void handleRoot()
     html += "<a id='home-update-button' class='button' href='/version' style='display:none; background:#d97706;'>Update verfügbar</a>";
     html += "</div>";
 
+    html += "<div id='ota-notice-overlay' style='display:none; position:fixed; z-index:10000; inset:0; background:rgba(0,0,0,.58); padding:20px; box-sizing:border-box; align-items:center; justify-content:center;'>";
+    html += "<div style='background:#fff; color:#222; border-radius:14px; padding:24px; max-width:440px; width:100%; box-shadow:0 8px 32px rgba(0,0,0,.3);'>";
+    html += "<h2 id='ota-notice-title' style='margin-top:0'></h2>";
+    html += "<p id='ota-notice-message'></p>";
+    html += "<p id='ota-notice-detail' class='small'></p>";
+    html += "<button id='ota-notice-ok' type='button' style='display:none; width:100%' onclick='ackOtaNotice()'>OK</button>";
+    html += "</div></div>";
 
     html += "<script>";
+    html += "let otaNoticeShown='';let otaSuccessHideTimer=null;";
     html += "function refreshStatus(){";
     html += "fetch('/status')";
     html += ".then(r=>r.json())";
@@ -4530,9 +4538,12 @@ void handleRoot()
     html += "setInterval(refreshStatus,2000);";
     html += "function refreshHomeOtaStatus(){fetch('/ota-status').then(r=>r.json()).then(d=>{";
     html += "document.getElementById('home-update-button').style.display=(d.available&&!d.deferred)?'inline-block':'none';";
+    html += "showOtaNotice(d);";
     html += "}).catch(()=>{});}";
+    html += "function showOtaNotice(d){const box=document.getElementById('ota-notice-overlay');const title=document.getElementById('ota-notice-title');const msg=document.getElementById('ota-notice-message');const detail=document.getElementById('ota-notice-detail');const ok=document.getElementById('ota-notice-ok');const n=d.notice||'none';if(n==='none'){box.style.display='none';otaNoticeShown='';return;}if(n==='verifying'){title.textContent='Update wird überprüft';msg.textContent='Die neue Firmware wurde installiert. WLAN- und Vallox-Verbindung werden jetzt überprüft.';detail.textContent='Die Überprüfung kann bis zu 2 Minuten dauern. Bitte das Gerät nicht ausschalten.';ok.style.display='none';}else if(n==='success'){title.textContent='Update erfolgreich!';msg.textContent='Die neue Firmware wurde erfolgreich installiert und überprüft.';detail.textContent='Diese Meldung verschwindet nach 10 Sekunden automatisch.';ok.style.display='none';if(otaNoticeShown!=='success'){otaNoticeShown='success';if(otaSuccessHideTimer)clearTimeout(otaSuccessHideTimer);otaSuccessHideTimer=setTimeout(()=>{box.style.display='none';},10000);}}else if(n==='rollback'){title.textContent='Update fehlgeschlagen';msg.textContent='Die neue Firmware konnte nicht erfolgreich verifiziert werden. Das Gerät hat deshalb automatisch die vorherige Firmware wiederhergestellt.';detail.textContent='Fehlgeschlagene Version: '+(d.noticeCandidate||'unbekannt')+' · Aktuelle Version: '+(d.currentVersion||'unbekannt');ok.style.display='block';}box.style.display='flex';otaNoticeShown=n;}";
+    html += "function ackOtaNotice(){fetch('/ota-notice-ack',{method:'POST'}).then(()=>{document.getElementById('ota-notice-overlay').style.display='none';otaNoticeShown='';});}";
     html += "refreshHomeOtaStatus();";
-    html += "setInterval(refreshHomeOtaStatus,2000);";
+    html += "setInterval(refreshHomeOtaStatus,1000);";
     html += "</script>";
 
     html += pageFooter();
@@ -4657,8 +4668,13 @@ void handleVersionManagement()
     html += "<a class='button secondary' href='/config'>Zurück zur App-Konfiguration</a> ";
     html += "<a class='button secondary' href='/'>Zur Hauptseite</a>";
     html += "</div>";
+    html += "<div id='ota-notice-overlay' style='display:none; position:fixed; z-index:10000; inset:0; background:rgba(0,0,0,.58); padding:20px; box-sizing:border-box; align-items:center; justify-content:center;'>";
+    html += "<div style='background:#fff; color:#222; border-radius:14px; padding:24px; max-width:440px; width:100%; box-shadow:0 8px 32px rgba(0,0,0,.3);'>";
+    html += "<h2 id='ota-notice-title' style='margin-top:0'></h2><p id='ota-notice-message'></p><p id='ota-notice-detail' class='small'></p>";
+    html += "<button id='ota-notice-ok' type='button' style='display:none; width:100%' onclick='ackOtaNotice()'>OK</button></div></div>";
     html += "<style>@keyframes vm-spin{to{transform:rotate(360deg)}}.vm-spinner{display:inline-block;width:12px;height:12px;margin-right:8px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-2px;animation:vm-spin .7s linear infinite}</style>";
     html += "<script>";
+    html += "let otaNoticeShown='';let otaSuccessHideTimer=null;";
     html += "function vmRefresh(){fetch('/ota-status').then(r=>r.json()).then(d=>{";
     html += "document.getElementById('vm-current-version').textContent=d.currentVersion||'-';";
     html += "document.getElementById('vm-installed-at').textContent=d.installedAt||'Unbekannt';";
@@ -4670,13 +4686,16 @@ void handleVersionManagement()
     html += "if(d.releaseNotesUrl)document.getElementById('vm-release-notes').href=d.releaseNotesUrl;";
     html += "document.getElementById('vm-rollback-info').textContent=d.rollbackAvailable?'Vorherige gültige Version: '+d.rollbackVersion:'Kein sicherer Rollback verfügbar. '+(d.rollbackReason||'');";
     html += "document.getElementById('vm-rollback').style.display=d.rollbackAvailable?'inline-block':'none';";
+    html += "showOtaNotice(d);";
     html += "}).catch(()=>{document.getElementById('vm-available').textContent='Versionsstatus momentan nicht erreichbar.';});}";
+    html += "function showOtaNotice(d){const box=document.getElementById('ota-notice-overlay');const title=document.getElementById('ota-notice-title');const msg=document.getElementById('ota-notice-message');const detail=document.getElementById('ota-notice-detail');const ok=document.getElementById('ota-notice-ok');const n=d.notice||'none';if(n==='none'){box.style.display='none';otaNoticeShown='';return;}if(n==='verifying'){title.textContent='Update wird überprüft';msg.textContent='Die neue Firmware wurde installiert. WLAN- und Vallox-Verbindung werden jetzt überprüft.';detail.textContent='Die Überprüfung kann bis zu 2 Minuten dauern. Bitte das Gerät nicht ausschalten.';ok.style.display='none';}else if(n==='success'){title.textContent='Update erfolgreich!';msg.textContent='Die neue Firmware wurde erfolgreich installiert und überprüft.';detail.textContent='Diese Meldung verschwindet nach 10 Sekunden automatisch.';ok.style.display='none';if(otaNoticeShown!=='success'){otaNoticeShown='success';if(otaSuccessHideTimer)clearTimeout(otaSuccessHideTimer);otaSuccessHideTimer=setTimeout(()=>{box.style.display='none';},10000);}}else if(n==='rollback'){title.textContent='Update fehlgeschlagen';msg.textContent='Die neue Firmware konnte nicht erfolgreich verifiziert werden. Das Gerät hat deshalb automatisch die vorherige Firmware wiederhergestellt.';detail.textContent='Fehlgeschlagene Version: '+(d.noticeCandidate||'unbekannt')+' · Aktuelle Version: '+(d.currentVersion||'unbekannt');ok.style.display='block';}box.style.display='flex';otaNoticeShown=n;}";
+    html += "function ackOtaNotice(){fetch('/ota-notice-ack',{method:'POST'}).then(()=>{document.getElementById('ota-notice-overlay').style.display='none';otaNoticeShown='';});}";
     html += "async function vmCheck(){const b=document.getElementById('vm-check-button');if(b.disabled)return;b.disabled=true;b.innerHTML='<span class=\\\"vm-spinner\\\"></span>Suche nach Updates ...';document.getElementById('vm-available').textContent='Suche nach Updates ...';requestAnimationFrame(async()=>{try{const r=await fetch('/ota-check',{method:'POST'});if(!r.ok){const t=await r.text();throw new Error(t||('HTTP '+r.status));}await vmRefresh();}catch(e){document.getElementById('vm-available').textContent='Update-Prüfung fehlgeschlagen.';document.getElementById('vm-error').style.display='block';document.getElementById('vm-error').textContent=e.message;}finally{b.disabled=false;b.textContent='Erneut nach Updates suchen';}});}";
     html += "async function vmInstall(){const b=document.getElementById('vm-update');if(b.disabled||!confirm('Firmware-Update jetzt installieren? Der Controller startet danach neu.'))return;b.disabled=true;b.innerHTML='<span class=\\\"vm-spinner\\\"></span>Update wird geladen und installiert ...';document.getElementById('vm-error').style.display='none';requestAnimationFrame(async()=>{try{const r=await fetch('/ota-update',{method:'POST'});const t=await r.text();if(!r.ok)throw new Error(t||('HTTP '+r.status));b.innerHTML='<span class=\\\"vm-spinner\\\"></span>Update geschrieben – Neustart ...';}catch(e){b.disabled=false;b.textContent='Update herunterladen und installieren';document.getElementById('vm-error').style.display='block';document.getElementById('vm-error').textContent=e.message;}});}";
     html += "function vmLater(){fetch('/ota-later',{method:'POST'}).then(()=>vmRefresh());}";
     html += "function vmSkip(){if(confirm('Diese Version wirklich überspringen? Erst eine höhere Version wird wieder angeboten.'))fetch('/ota-skip',{method:'POST'}).then(()=>vmRefresh());}";
     html += "function vmRollback(){if(confirm('Auf die vorherige gültige Firmware zurückschalten? Der Controller startet neu.'))fetch('/ota-rollback',{method:'POST'}).then(r=>r.text()).then(t=>alert(t));}";
-    html += "vmRefresh();setInterval(vmRefresh,30000);";
+    html += "vmRefresh();setInterval(vmRefresh,1000);";
     html += "</script>";
     html += pageFooter();
     server.send(200, "text/html; charset=utf-8", html);

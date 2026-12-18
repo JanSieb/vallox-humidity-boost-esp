@@ -1,6 +1,6 @@
 {
   "manifest_version": 1,
-  "version": "1.1.1",
+  "version": "1.1.2",
   "channel": "stable",
   "board": "esp32c3",
   "firmware_url": "https://github.com/JanSieb/vallox-humidity-boost-esp/releases/download/v1.1.0/ValloxBoost_1.1.0.bin",

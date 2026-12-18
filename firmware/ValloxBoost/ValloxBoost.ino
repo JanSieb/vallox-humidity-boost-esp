@@ -53,6 +53,7 @@ const byte DNS_PORT = 53;
 const char* MDNS_HOSTNAME = "vallox-boost";
 
 const char* FIRMWARE_VERSION = "1.1.0";
+const char* FIRMWARE_BUILD_ID = __DATE__ " " __TIME__;
 const char* OTA_MANIFEST_URL = "https://raw.githubusercontent.com/JanSieb/vallox-humidity-boost-esp/main/ota/latest.json";
 
 // Trust anchors for the GitHub endpoints used by OTA:
@@ -266,6 +267,9 @@ String otaReleaseNotesUrl = "";
 String otaCheckError = "";
 String otaSkippedVersion = "";
 
+uint64_t firmwareInstalledEpoch = 0;
+String firmwareInstalledBuildId = "";
+
 bool systemTimeValid = false;
 
 esp_reset_reason_t bootResetReason = ESP_RST_UNKNOWN;
@@ -395,6 +399,72 @@ bool getCurrentSystemEpoch(uint64_t& epoch)
 
     epoch = (uint64_t)timestamp;
     return true;
+}
+
+
+void loadFirmwareInstallInfo()
+{
+    Preferences prefs;
+    prefs.begin("fwinfo", true);
+    firmwareInstalledEpoch = prefs.getULong64("installedAt", 0);
+    firmwareInstalledBuildId = prefs.getString("buildId", "");
+    prefs.end();
+}
+
+
+bool recordFirmwareInstallIfBuildChanged()
+{
+    // Eine OTA-Kandidatenfirmware darf ihren Installationszeitpunkt
+    // erst nach bestandenem Health-Check dauerhaft übernehmen.
+    if (otaHealthCheckActive) {
+        return false;
+    }
+
+    uint64_t currentEpoch = 0;
+    if (!getCurrentSystemEpoch(currentEpoch)) {
+        return false;
+    }
+
+    if (firmwareInstalledEpoch != 0 &&
+        firmwareInstalledBuildId == FIRMWARE_BUILD_ID) {
+        return true;
+    }
+
+    Preferences prefs;
+    if (!prefs.begin("fwinfo", false)) {
+        return false;
+    }
+
+    prefs.putULong64("installedAt", currentEpoch);
+    prefs.putString("buildId", FIRMWARE_BUILD_ID);
+    prefs.end();
+
+    firmwareInstalledEpoch = currentEpoch;
+    firmwareInstalledBuildId = FIRMWARE_BUILD_ID;
+
+    Serial.print("Firmware-Installationszeit gespeichert: ");
+    Serial.println(getFirmwareInstalledAtString());
+
+    return true;
+}
+
+
+String getFirmwareInstalledAtString()
+{
+    if (firmwareInstalledEpoch == 0) {
+        return "Unbekannt";
+    }
+
+    time_t timestamp = (time_t)firmwareInstalledEpoch;
+    struct tm timeinfo;
+
+    if (!localtime_r(&timestamp, &timeinfo)) {
+        return "Unbekannt";
+    }
+
+    char buffer[32];
+    strftime(buffer, sizeof(buffer), "%H:%M %d.%m.%Y", &timeinfo);
+    return String(buffer);
 }
 
 
@@ -3257,7 +3327,15 @@ void handleStatus()
 
     String json = "{";
 
-    json += "\"humidity\":";
+    json += "\"firmwareVersion\":\"";
+    json += FIRMWARE_VERSION;
+    json += "\"";
+
+    json += ",\"firmwareInstalledAt\":\"";
+    json += getFirmwareInstalledAtString();
+    json += "\"";
+
+    json += ",\"humidity\":";
     if (isnan(currentHumidity)) {
         json += "null";
     } else {
@@ -4415,6 +4493,15 @@ void handleDetails()
 
     html += "</div>";
 
+    html += "<h2>Software</h2>";
+
+    html += "<div class='detail-grid'>";
+
+    html += "<div><span>Version</span><strong id='d-firmware-version'>-</strong></div>";
+    html += "<div><span>Installiert am</span><strong id='d-firmware-installed-at'>-</strong></div>";
+
+    html += "</div>";
+
     html += "<h2>Historie</h2>";
 
     html += "<div class='detail-grid'>";
@@ -4449,6 +4536,8 @@ void handleDetails()
     html += "document.getElementById('d-off-threshold').textContent='+'+d.offThreshold.toFixed(1)+' % rF';";
     html += "document.getElementById('d-interval').textContent=d.intervalSeconds+' s';";
     html += "document.getElementById('d-config-history').textContent=d.configuredHistoryMinutes+' min';";
+    html += "document.getElementById('d-firmware-version').textContent=d.firmwareVersion||'-';";
+    html += "document.getElementById('d-firmware-installed-at').textContent=d.firmwareInstalledAt||'Unbekannt';";
     html += "document.getElementById('d-history').textContent=d.historyMinutes.toFixed(1)+' min';";
     html += "document.getElementById('d-samples').textContent=d.historySamples;";
     html += "document.getElementById('details-error').style.display='none';";
@@ -5595,6 +5684,7 @@ void processOtaHealthCheck()
         if (result == ESP_OK) {
             otaHealthCheckActive = false;
             Serial.println("OTA-Firmware erfolgreich als gültig markiert.");
+            recordFirmwareInstallIfBuildChanged();
         } else {
             Serial.print("FEHLER beim Bestätigen der OTA-Firmware: ");
             Serial.println(esp_err_to_name(result));
@@ -5632,6 +5722,7 @@ void setup()
     loadRestartInfo();
 
     Serial.begin(115200);
+    loadFirmwareInstallInfo();
 
     // Nur ein echter OTA-Pending-Verify-Start aktiviert den Health-Check.
     // Normale USB-Uploads und Erststarts bleiben davon unberührt.
@@ -5825,6 +5916,7 @@ void loop()
                 Serial.println(WiFi.localIP());
             }
             updateHumidityHistory();
+            recordFirmwareInstallIfBuildChanged();
 
             struct tm otaTime;
             if (boostState == BOOST_NORMAL && getSystemTime(otaTime) &&

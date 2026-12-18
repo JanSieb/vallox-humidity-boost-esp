@@ -29,6 +29,7 @@
 #include <ArduinoWebsockets.h>
 #include <math.h>
 #include <time.h>
+#include <string.h>
 #include "esp_system.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
@@ -3810,6 +3811,12 @@ bool saveCurrentFirmwareAsRollbackTarget()
         return false;
     }
 
+    uint8_t runningHash[32];
+    if (esp_partition_get_sha256(running, runningHash) != ESP_OK) {
+        otaCheckError = "Firmware-Prüfsumme für Rollback konnte nicht ermittelt werden.";
+        return false;
+    }
+
     Preferences prefs;
     if (!prefs.begin("ota", false)) {
         otaCheckError = "Rollback-Information konnte nicht gespeichert werden.";
@@ -3817,6 +3824,7 @@ bool saveCurrentFirmwareAsRollbackTarget()
     }
     prefs.putUInt("rollbackAddr", running->address);
     prefs.putString("rollbackFrom", FIRMWARE_VERSION);
+    prefs.putBytes("rollbackHash", runningHash, sizeof(runningHash));
     prefs.end();
     return true;
 }
@@ -3832,6 +3840,9 @@ bool getSafeRollbackTarget(const esp_partition_t** targetOut, String& targetVers
     prefs.begin("ota", true);
     uint32_t targetAddress = prefs.getUInt("rollbackAddr", 0);
     targetVersion = prefs.getString("rollbackFrom", "");
+    uint8_t expectedHash[32];
+    bool hasExpectedHash = prefs.getBytesLength("rollbackHash") == sizeof(expectedHash) &&
+                           prefs.getBytes("rollbackHash", expectedHash, sizeof(expectedHash)) == sizeof(expectedHash);
     prefs.end();
 
     const esp_partition_t* running = esp_ota_get_running_partition();
@@ -3858,10 +3869,22 @@ bool getSafeRollbackTarget(const esp_partition_t** targetOut, String& targetVers
         return false;
     }
 
+    if (!hasExpectedHash) {
+        reason = "Keine gültige Prüfsumme für den früheren Slot gespeichert.";
+        return false;
+    }
+
     esp_ota_img_states_t state;
     if (esp_ota_get_state_partition(target, &state) != ESP_OK ||
         state != ESP_OTA_IMG_VALID) {
         reason = "Der frühere Slot ist nicht nachweislich gültig.";
+        return false;
+    }
+
+    uint8_t actualHash[32];
+    if (esp_partition_get_sha256(target, actualHash) != ESP_OK ||
+        memcmp(expectedHash, actualHash, sizeof(actualHash)) != 0) {
+        reason = "Rollback gesperrt: Der Slot-Inhalt entspricht nicht mehr der bestätigten Firmware.";
         return false;
     }
 
@@ -4367,7 +4390,6 @@ void handleRoot()
     html += "function refreshOtaStatus(){fetch('/ota-status').then(r=>r.json()).then(d=>{";
     html += "document.getElementById('home-update-button').style.display=(d.available&&!d.deferred)?'inline-block':'none';";
     html += "}).catch(()=>{});}";
-    html += "refreshOtaStatus();";
     html += "refreshStatus();";
     html += "refreshOtaStatus();";
     html += "setInterval(refreshStatus,2000);";

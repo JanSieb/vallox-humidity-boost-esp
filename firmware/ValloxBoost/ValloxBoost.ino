@@ -264,6 +264,42 @@ bool otaValloxHealthy = false;
 unsigned long otaHealthCheckStartedAt = 0;
 const unsigned long OTA_HEALTH_TIMEOUT_MS = 120000UL;
 
+// Benutzerhinweise überleben den Firmware-Rollback durch Speicherung in NVS.
+bool otaRollbackNoticePending = false;
+String otaRollbackCandidateVersion = "";
+bool otaSuccessNoticeActive = false;
+unsigned long otaSuccessNoticeUntil = 0;
+
+void loadOtaRollbackNotice()
+{
+    Preferences prefs;
+    if (!prefs.begin("otanotice", true)) return;
+    otaRollbackNoticePending = prefs.getBool("rollback", false);
+    otaRollbackCandidateVersion = prefs.getString("candidate", "");
+    prefs.end();
+}
+
+void saveOtaRollbackNotice()
+{
+    Preferences prefs;
+    if (!prefs.begin("otanotice", false)) return;
+    prefs.putBool("rollback", true);
+    prefs.putString("candidate", FIRMWARE_VERSION);
+    prefs.end();
+}
+
+void clearOtaRollbackNotice()
+{
+    Preferences prefs;
+    if (prefs.begin("otanotice", false)) {
+        prefs.remove("rollback");
+        prefs.remove("candidate");
+        prefs.end();
+    }
+    otaRollbackNoticePending = false;
+    otaRollbackCandidateVersion = "";
+}
+
 // NUR für den gezielten Rollback-Test auf dem Feature-Branch aktivieren.
 // Die Kandidatenfirmware wird absichtlich nicht bestätigt und muss zurückrollen.
 const bool OTA_TEST_FORCE_ROLLBACK = true;
@@ -4043,6 +4079,15 @@ String otaStatusJson()
     json += ",\"deferred\":";
     json += isOtaSnoozed() ? "true" : "false";
     json += ",\"skippedVersion\":\"" + otaSkippedVersion + "\"";
+    json += ",\"healthCheckActive\":";
+    json += otaHealthCheckActive ? "true" : "false";
+    String notice = "none";
+    if (otaHealthCheckActive) notice = "verifying";
+    else if (otaRollbackNoticePending) notice = "rollback";
+    else if (otaSuccessNoticeActive && (long)(otaSuccessNoticeUntil - millis()) > 0) notice = "success";
+    else otaSuccessNoticeActive = false;
+    json += ",\"notice\":\"" + notice + "\"";
+    json += ",\"noticeCandidate\":\"" + otaRollbackCandidateVersion + "\"";
     const esp_partition_t* rollbackTarget = nullptr;
     String rollbackVersion, rollbackReason;
     bool rollbackAvailable = getSafeRollbackTarget(&rollbackTarget, rollbackVersion, rollbackReason);
@@ -4058,6 +4103,13 @@ String otaStatusJson()
 void handleOtaStatus()
 {
     server.send(200, "application/json", otaStatusJson());
+}
+
+
+void handleOtaNoticeAck()
+{
+    clearOtaRollbackNotice();
+    server.send(200, "text/plain", "Hinweis bestätigt.");
 }
 
 
@@ -5792,6 +5844,7 @@ void startWebServer()
     server.on("/status", HTTP_GET, handleStatus);
 
     server.on("/ota-status", HTTP_GET, handleOtaStatus);
+    server.on("/ota-notice-ack", HTTP_POST, handleOtaNoticeAck);
     server.on("/ota-check", HTTP_POST, handleOtaCheck);
     server.on("/ota-skip", HTTP_POST, handleOtaSkip);
     server.on("/ota-update", HTTP_POST, handleOtaUpdate);
@@ -6060,6 +6113,8 @@ void processOtaHealthCheck()
 
         if (result == ESP_OK) {
             otaHealthCheckActive = false;
+            otaSuccessNoticeActive = true;
+            otaSuccessNoticeUntil = millis() + 10000UL;
             Serial.println("OTA-Firmware erfolgreich als gültig markiert.");
             recordFirmwareInstallIfBuildChanged();
         } else {
@@ -6081,6 +6136,9 @@ void processOtaHealthCheck()
         Serial.print("Vallox-Feuchteantwort erfolgreich: ");
         Serial.println(otaValloxHealthy ? "ja" : "nein");
         Serial.println("Firmware wird verworfen; Rückkehr zur vorherigen Version.");
+
+        // Die vorherige Firmware liest diesen Hinweis nach dem Rollback aus NVS.
+        saveOtaRollbackNotice();
 
         esp_err_t result =
             esp_ota_mark_app_invalid_rollback_and_reboot();
@@ -6105,6 +6163,7 @@ void setup()
     Serial.begin(115200);
     loadFirmwareInstallInfo();
     loadOtaSnooze();
+    loadOtaRollbackNotice();
 
     // Nur ein echter OTA-Pending-Verify-Start aktiviert den Health-Check.
     // Normale USB-Uploads und Erststarts bleiben davon unberührt.

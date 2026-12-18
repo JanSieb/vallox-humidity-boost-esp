@@ -4216,9 +4216,21 @@ bool installOtaFirmware()
 
     int code = http.GET();
     int imageSize = http.getSize();
+
+    Serial.println("=== OTA-Download-Diagnose ===");
+    Serial.print("Firmware-URL: ");
+    Serial.println(otaFirmwareUrl);
+    Serial.print("HTTP-Status: ");
+    Serial.println(code);
+    Serial.print("Content-Length: ");
+    Serial.println(imageSize);
+    Serial.print("OTA-Partition: ");
+    Serial.println(updatePartition->size);
+
     if (code != HTTP_CODE_OK || imageSize <= 0 ||
         (size_t)imageSize > updatePartition->size) {
-        otaCheckError = "Firmware-Download ungültig oder zu groß (HTTP " + String(code) + ").";
+        otaCheckError = "Firmware-Download ungültig oder zu groß (HTTP " + String(code) + ", Länge " + String(imageSize) + ").";
+        Serial.println(otaCheckError);
         http.end();
         return false;
     }
@@ -4291,6 +4303,16 @@ bool installOtaFirmware()
     if (!writeOk || received != (size_t)imageSize || !hashFinished) {
         esp_ota_abort(otaHandle);
         otaCheckError = "Firmware-Download unvollständig, SHA-256-Fehler oder Flash-Schreibfehler.";
+        Serial.println("=== OTA-Datenfehler ===");
+        Serial.print("Empfangene Bytes: ");
+        Serial.println(received);
+        Serial.print("Erwartete Bytes: ");
+        Serial.println(imageSize);
+        Serial.print("Schreibvorgang OK: ");
+        Serial.println(writeOk ? "ja" : "nein");
+        Serial.print("SHA-Finalisierung OK: ");
+        Serial.println(hashFinished ? "ja" : "nein");
+        Serial.println(otaCheckError);
         return false;
     }
 
@@ -4300,9 +4322,21 @@ bool installOtaFirmware()
 
     String expectedHash = otaFirmwareSha256;
     expectedHash.toLowerCase();
+
+    Serial.println("=== OTA-SHA256-Diagnose ===");
+    Serial.print("Empfangene Bytes: ");
+    Serial.println(received);
+    Serial.print("Content-Length: ");
+    Serial.println(imageSize);
+    Serial.print("SHA-256 erwartet: ");
+    Serial.println(expectedHash);
+    Serial.print("SHA-256 berechnet: ");
+    Serial.println(digestHex);
+
     if (expectedHash != String(digestHex)) {
         esp_ota_abort(otaHandle);
         otaCheckError = "SHA-256 stimmt nicht überein. Firmware wird nicht aktiviert.";
+        Serial.println(otaCheckError);
         return false;
     }
 

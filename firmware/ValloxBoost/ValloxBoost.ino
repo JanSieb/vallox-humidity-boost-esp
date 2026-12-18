@@ -3807,8 +3807,8 @@ bool saveCurrentFirmwareAsRollbackTarget()
 
     esp_ota_img_states_t state;
     if (esp_ota_get_state_partition(running, &state) != ESP_OK ||
-        state != ESP_OTA_IMG_VALID) {
-        otaCheckError = "Update gesperrt: Die laufende Firmware ist nicht als gültig bestätigt.";
+        (state != ESP_OTA_IMG_VALID && state != ESP_OTA_IMG_UNDEFINED)) {
+        otaCheckError = "Update gesperrt: Der laufende Firmware-Slot ist nicht bootfähig bestätigt.";
         return false;
     }
 
@@ -3877,8 +3877,8 @@ bool getSafeRollbackTarget(const esp_partition_t** targetOut, String& targetVers
 
     esp_ota_img_states_t state;
     if (esp_ota_get_state_partition(target, &state) != ESP_OK ||
-        state != ESP_OTA_IMG_VALID) {
-        reason = "Der frühere Slot ist nicht nachweislich gültig.";
+        (state != ESP_OTA_IMG_VALID && state != ESP_OTA_IMG_UNDEFINED)) {
+        reason = "Der frühere Slot ist nicht bootfähig.";
         return false;
     }
 

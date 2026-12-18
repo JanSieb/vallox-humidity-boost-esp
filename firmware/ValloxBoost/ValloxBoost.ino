@@ -32,6 +32,7 @@
 #include "esp_system.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
+#include "esp_app_desc.h"
 #include "mbedtls/sha256.h"
 #include <NetworkClientSecure.h>
 using namespace websockets;
@@ -266,6 +267,8 @@ String otaFirmwareSha256 = "";
 String otaReleaseNotesUrl = "";
 String otaCheckError = "";
 String otaSkippedVersion = "";
+uint64_t otaSnoozedUntilEpoch = 0;
+const unsigned long OTA_SNOOZE_SECONDS = 24UL * 60UL * 60UL;
 
 uint64_t firmwareInstalledEpoch = 0;
 String firmwareInstalledBuildId = "";
@@ -3778,6 +3781,108 @@ void loadOtaSkippedVersion()
 }
 
 
+void loadOtaSnooze()
+{
+    Preferences prefs;
+    prefs.begin("ota", true);
+    otaSnoozedUntilEpoch = prefs.getULong64("snoozeUntil", 0);
+    prefs.end();
+}
+
+
+bool isOtaSnoozed()
+{
+    uint64_t nowEpoch = 0;
+    return otaSnoozedUntilEpoch != 0 &&
+           getCurrentSystemEpoch(nowEpoch) &&
+           nowEpoch < otaSnoozedUntilEpoch;
+}
+
+
+bool saveCurrentFirmwareAsRollbackTarget()
+{
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    if (running == nullptr) return false;
+
+    esp_ota_img_states_t state;
+    if (esp_ota_get_state_partition(running, &state) != ESP_OK ||
+        state != ESP_OTA_IMG_VALID) {
+        otaCheckError = "Update gesperrt: Die laufende Firmware ist nicht als gültig bestätigt.";
+        return false;
+    }
+
+    Preferences prefs;
+    if (!prefs.begin("ota", false)) {
+        otaCheckError = "Rollback-Information konnte nicht gespeichert werden.";
+        return false;
+    }
+    prefs.putUInt("rollbackAddr", running->address);
+    prefs.putString("rollbackFrom", FIRMWARE_VERSION);
+    prefs.end();
+    return true;
+}
+
+
+bool getSafeRollbackTarget(const esp_partition_t** targetOut, String& targetVersion,
+                           String& reason)
+{
+    *targetOut = nullptr;
+    targetVersion = "";
+
+    Preferences prefs;
+    prefs.begin("ota", true);
+    uint32_t targetAddress = prefs.getUInt("rollbackAddr", 0);
+    prefs.end();
+
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    if (targetAddress == 0 || running == nullptr || targetAddress == running->address) {
+        reason = "Kein vorheriger Firmware-Slot hinterlegt.";
+        return false;
+    }
+
+    const esp_partition_t* candidates[] = {
+        esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, nullptr),
+        esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, nullptr)
+    };
+
+    const esp_partition_t* target = nullptr;
+    for (size_t i = 0; i < 2; i++) {
+        if (candidates[i] != nullptr && candidates[i]->address == targetAddress) {
+            target = candidates[i];
+            break;
+        }
+    }
+
+    if (target == nullptr) {
+        reason = "Der gespeicherte Rollback-Slot existiert nicht mehr.";
+        return false;
+    }
+
+    esp_ota_img_states_t state;
+    if (esp_ota_get_state_partition(target, &state) != ESP_OK ||
+        state != ESP_OTA_IMG_VALID) {
+        reason = "Der frühere Slot ist nicht nachweislich gültig.";
+        return false;
+    }
+
+    esp_app_desc_t description;
+    if (esp_ota_get_partition_description(target, &description) != ESP_OK) {
+        reason = "Firmware-Version des Rollback-Slots nicht lesbar.";
+        return false;
+    }
+
+    targetVersion = String(description.version);
+    if (!isVersionNewer(String(FIRMWARE_VERSION), targetVersion)) {
+        reason = "Rollback gesperrt: Zielversion ist nicht älter als die laufende Version.";
+        return false;
+    }
+
+    *targetOut = target;
+    reason = "";
+    return true;
+}
+
+
 void checkOtaManifest()
 {
     if (WiFi.status() != WL_CONNECTED || otaUpdateRunning) return;
@@ -4061,6 +4166,11 @@ bool installOtaFirmware()
         return false;
     }
 
+    // Vor dem Slot-Wechsel den aktuell laufenden, bestätigten Stand sichern.
+    if (!saveCurrentFirmwareAsRollbackTarget()) {
+        return false;
+    }
+
     result = esp_ota_set_boot_partition(updatePartition);
     if (result != ESP_OK) {
         otaCheckError = "Neuer Firmware-Slot konnte nicht aktiviert werden: " + String(esp_err_to_name(result));
@@ -4068,6 +4178,49 @@ bool installOtaFirmware()
     }
 
     return true;
+}
+
+
+void handleOtaLater()
+{
+    uint64_t nowEpoch = 0;
+    if (!getCurrentSystemEpoch(nowEpoch)) {
+        server.send(503, "text/plain", "Warte auf die NTP-Zeitsynchronisierung.");
+        return;
+    }
+    otaSnoozedUntilEpoch = nowEpoch + OTA_SNOOZE_SECONDS;
+    Preferences prefs;
+    prefs.begin("ota", false);
+    prefs.putULong64("snoozeUntil", otaSnoozedUntilEpoch);
+    prefs.end();
+    server.send(200, "application/json", otaStatusJson());
+}
+
+
+void handleOtaRollback()
+{
+    if (otaUpdateRunning || boostState != BOOST_NORMAL) {
+        server.send(409, "text/plain", "Rollback derzeit nicht möglich.");
+        return;
+    }
+
+    const esp_partition_t* target = nullptr;
+    String targetVersion, reason;
+    if (!getSafeRollbackTarget(&target, targetVersion, reason)) {
+        server.send(409, "text/plain", reason);
+        return;
+    }
+
+    esp_err_t result = esp_ota_set_boot_partition(target);
+    if (result != ESP_OK) {
+        server.send(500, "text/plain",
+                    "Rollback-Slot konnte nicht aktiviert werden: " + String(esp_err_to_name(result)));
+        return;
+    }
+
+    server.send(200, "text/plain", "Rollback auf Version " + targetVersion + " wird gestartet.");
+    delay(700);
+    ESP.restart();
 }
 
 
@@ -5471,6 +5624,8 @@ void startWebServer()
     server.on("/ota-check", HTTP_POST, handleOtaCheck);
     server.on("/ota-skip", HTTP_POST, handleOtaSkip);
     server.on("/ota-update", HTTP_POST, handleOtaUpdate);
+    server.on("/ota-later", HTTP_POST, handleOtaLater);
+    server.on("/ota-rollback", HTTP_POST, handleOtaRollback);
 
     server.on("/details", HTTP_GET, handleDetails);
 
@@ -5723,6 +5878,7 @@ void setup()
 
     Serial.begin(115200);
     loadFirmwareInstallInfo();
+    loadOtaSnooze();
 
     // Nur ein echter OTA-Pending-Verify-Start aktiviert den Health-Check.
     // Normale USB-Uploads und Erststarts bleiben davon unberührt.

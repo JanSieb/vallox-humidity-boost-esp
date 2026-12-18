@@ -60,7 +60,7 @@ Andere Vallox-Geräte oder Firmwarestände können abweichende Register, Protoko
 
 Eine Schritt-für-Schritt-Anleitung für Arduino IDE, WLAN-Einrichtung und Vallox-Verbindung steht in [Installation und Inbetriebnahme](docs/installation.md).
 
-Die geplante OTA-Update-Infrastruktur und der spätere Release-Ablauf sind in [OTA-Updates](docs/ota.md) dokumentiert. OTA-Updates sind in der aktuellen Firmware noch nicht implementiert.
+Die Firmware enthält eine OTA-Update-Funktion mit HTTPS-Zertifikatsprüfung, SHA-256-Prüfung, zwei OTA-Slots und automatischer Rollback-Validierung. Der Update-Dienst wird erst aktiv, wenn ein geprüftes Release und das Manifest `ota/latest.json` veröffentlicht sind. Details und Testablauf stehen unter [OTA-Updates](docs/ota.md).
 
 Die wichtigsten Einstellungen und ihre Bedeutung sind in [Konfiguration](docs/configuration.md) beschrieben. Eine praktische Abnahme-Checkliste steht unter [Tests](docs/testing.md).
 
@@ -125,7 +125,7 @@ docs/
   installation.md       Installation und Inbetriebnahme
   configuration.md      BOOST-Einstellungen
   security.md           Sicherheit, Grenzen und Teststatus
-  ota.md                Geplante OTA-Update-Infrastruktur
+  ota.md                OTA-Update-Funktion und Release-Ablauf
 
 CHANGELOG.md            Änderungen am Projekt
 CONTRIBUTING.md         Hinweise für Beiträge

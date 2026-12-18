@@ -3567,8 +3567,8 @@ bool extractJsonString(const String& json, const char* key, String& value)
     position++;
 
     while (position < (int)json.length() &&
-           (json[position] == ' ' || json[position] == '\\n' ||
-            json[position] == '\\r' || json[position] == '\\t')) {
+           (json[position] == ' ' || json[position] == '\n' ||
+            json[position] == '\r' || json[position] == '\t')) {
         position++;
     }
 
@@ -3578,7 +3578,7 @@ bool extractJsonString(const String& json, const char* key, String& value)
     if (end < 0) return false;
 
     value = json.substring(position, end);
-    return value.indexOf('\\\\') < 0;
+    return value.indexOf('\\') < 0;
 }
 
 
@@ -3631,14 +3631,14 @@ void checkOtaManifest()
     http.setConnectTimeout(5000);
     http.setTimeout(5000);
     http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-    http.useBuiltinCACertBundle();
-
     if (!http.begin(OTA_MANIFEST_URL)) {
         otaCheckError = "Manifest-Verbindung konnte nicht gestartet werden.";
         lastOtaCheckAt = millis();
         otaCheckDone = true;
         return;
     }
+
+    http.useBuiltinCACertBundle();
 
     int code = http.GET();
     if (code != HTTP_CODE_OK) {
@@ -3720,7 +3720,7 @@ void handleOtaStatus()
 void handleOtaCheck()
 {
     if (boostState != BOOST_NORMAL || otaUpdateRunning) {
-        server.send(409, "application/json", "{\\"error\\":\\"Update-Prüfung derzeit nicht möglich.\\"}");
+        server.send(409, "application/json", "{\"error\":\"Update-Prüfung derzeit nicht möglich.\"}");
         return;
     }
     checkOtaManifest();
@@ -3772,12 +3772,12 @@ bool installOtaFirmware()
     http.setConnectTimeout(10000);
     http.setTimeout(10000);
     http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-    http.useBuiltinCACertBundle();
-
     if (!http.begin(otaFirmwareUrl)) {
         otaCheckError = "Firmware-Download konnte nicht gestartet werden.";
         return false;
     }
+
+    http.useBuiltinCACertBundle();
 
     int code = http.GET();
     int imageSize = http.getSize();
@@ -3851,7 +3851,7 @@ bool installOtaFirmware()
 
     char digestHex[65];
     for (int i = 0; i < 32; i++) sprintf(&digestHex[i * 2], "%02x", digest[i]);
-    digestHex[64] = '\\0';
+    digestHex[64] = '\0';
 
     String expectedHash = otaFirmwareSha256;
     expectedHash.toLowerCase();

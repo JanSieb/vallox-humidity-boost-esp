@@ -1,6 +1,8 @@
 # OTA-Updates
 
-Dieses Dokument legt die geplante Update-Infrastruktur für die ESP32-C3-Firmware fest. Es beschreibt zunächst den Release-Ablauf und das Manifest. **Die Firmware enthält derzeit noch keine OTA-Update-Funktion.** Bis zur gesonderten Implementierung und Prüfung der ESP32-Partitionierung bleibt das USB-Update über die Arduino IDE der normale Installationsweg.
+Die Firmware enthält jetzt die OTA-Update-Funktion. Sie lädt ein Manifest über HTTPS, prüft dessen Schema und Zielplattform und installiert ein Release-Abbild nur nach ausdrücklicher Bestätigung. Das Firmware-Abbild wird vor der Aktivierung bytegenau per SHA-256 geprüft. Nach dem Neustart muss die neue Firmware WLAN und eine echte Vallox-Feuchteantwort nachweisen; andernfalls wird automatisch auf die vorherige Firmware zurückgeschaltet.
+
+**Noch nicht aktiv:** Solange kein echtes Release-Asset und kein gültiges `ota/latest.json` im Standard-Branch veröffentlicht sind, wird kein Update angeboten. USB-Upload bleibt der Installations- und Wiederherstellungsweg.
 
 ## 1. Grundprinzip
 
@@ -75,42 +77,43 @@ Für jedes stabile Release wird folgender Ablauf verwendet:
 
 Die Reihenfolge ist wichtig: Ein ESP darf erst dann auf eine Version hingewiesen werden, wenn das zugehörige Release-Asset vollständig verfügbar und geprüft ist.
 
-## 5. Verhalten der späteren Firmware
+## 5. Verhalten der Firmware
 
-Geplantes Verhalten:
-
-- Update-Prüfung nach erfolgreicher WLAN-Verbindung beim Start.
-- Weitere Prüfung höchstens einmal innerhalb von 24 Stunden.
-- Ein fehlender Internetzugang oder ein nicht erreichbares Manifest darf den normalen Controllerbetrieb nicht blockieren.
+- Die Update-Prüfung erfolgt nach erfolgreicher WLAN-Verbindung, sobald die NTP-Zeit synchronisiert ist.
+- Weitere automatische Prüfungen erfolgen höchstens einmal innerhalb von 24 Stunden.
+- Ein fehlendes Manifest (HTTP 404) bedeutet: Es ist derzeit kein Release veröffentlicht. Andere Verbindungsfehler blockieren den normalen Controllerbetrieb nicht.
 - Die Weboberfläche zeigt eine verfügbare neuere stabile Version an.
-- **Update:** Installation erst nach ausdrücklicher Bestätigung.
-- **Später:** Hinweis für die aktuelle Sitzung beziehungsweise bis zur nächsten regulären Prüfung zurückstellen.
-- **Überspringen:** Die übersprungene Versionsnummer dauerhaft speichern. Diese Version wird nicht erneut angeboten; eine höhere Version dagegen schon.
-- Die Update-Prüfung darf den normalen BOOST-/RECOVERY-Betrieb nicht unterbrechen. Ein Firmwarewechsel erfolgt nur nach Bestätigung und unter geeigneten Betriebsbedingungen.
+- **Update installieren:** Erst nach ausdrücklicher Bestätigung wird der Vallox-Zustand geprüft und das Firmware-Abbild geladen.
+- **Version überspringen:** Die übersprungene Versionsnummer wird dauerhaft in `Preferences` gespeichert. Diese Version wird nicht erneut angeboten; eine höhere Version dagegen schon.
+- Die automatische Update-Prüfung läuft nur im Zustand NORMAL. Eine Installation wird während BOOST oder RECOVERY verweigert und zusätzlich verhindert, wenn die Vallox nicht erreichbar ist oder ihr Profil nicht sicher bestimmt werden kann.
 
-Der zuletzt übersprungene Versionsstand wird mit `Preferences` im nichtflüchtigen Speicher abgelegt. Diese Bibliothek wird von der bestehenden Firmware bereits verwendet.
+Der Firmwarewechsel selbst ist ein synchroner Vorgang. Während des Downloads und Schreibens wird der normale Loop angehalten; deshalb wird er nur nach manueller Bestätigung und im Zustand NORMAL gestartet.
 
-## 6. Sicherheits- und Zuverlässigkeitsanforderungen
+## 6. Sicherheits- und Zuverlässigkeitsmaßnahmen
 
-Vor einer Implementierung müssen mindestens folgende Punkte erfüllt und getestet sein:
+In der Firmware umgesetzt:
 
-- HTTPS-Verbindungen mit Zertifikatsprüfung; keine deaktivierte TLS-Prüfung wie `setInsecure()`.
-- Prüfung von Zielplattform und Versionsformat, bevor ein Update angeboten wird.
-- SHA-256-Prüfung der heruntergeladenen Firmware gegen den Manifest-Eintrag.
-- Download- und Schreibfehler müssen erkannt werden; eine unvollständige Firmware darf nicht gestartet werden.
-- Die Update-Partition muss ausreichend groß für das Firmware-Abbild sein.
-- Die Partitionierung muss zwei OTA-App-Slots unterstützen, wenn ein sicherer Wechsel zwischen laufender und neuer Firmware vorgesehen ist.
-- Ein automatischer Rückfall auf die vorherige Firmware setzt zusätzlich passende Bootloader-/Rollback-Unterstützung voraus. Zwei OTA-Slots allein garantieren noch keinen automatischen Rollback.
-- Ein USB-Wiederherstellungsweg über die Arduino IDE bleibt dokumentiert.
+- HTTPS mit dem eingebauten CA-Zertifikatsbundle; keine deaktivierte TLS-Prüfung wie `setInsecure()`. Die NTP-Zeit muss vor der HTTPS-Prüfung gültig sein.
+- Prüfung von Manifest-Version, Kanal, SemVer-Version, Zielplattform, URL-Host und SHA-256-Format.
+- Firmware-Download in den inaktiven OTA-Slot; Größenprüfung gegen die tatsächliche Partitionsgröße.
+- SHA-256-Prüfung über exakt alle heruntergeladenen Binärbytes, bevor der neue Slot aktiviert wird.
+- Prüfung des Firmware-Images durch `esp_ota_end()` und Aktivierung erst danach.
+- Fehlerhafte, unvollständige oder hash-inkonsistente Downloads werden nicht als Boot-Slot aktiviert.
+- OTA-Health-Check nur bei `ESP_OTA_IMG_PENDING_VERIFY`: WLAN und mindestens eine erfolgreiche Vallox-Feuchteantwort innerhalb von 120 Sekunden.
+- Bei Erfolg wird die Firmware mit `esp_ota_mark_app_valid_cancel_rollback()` bestätigt; bei Zeitüberschreitung wird `esp_ota_mark_app_invalid_rollback_and_reboot()` aufgerufen.
+- Normale USB-Uploads und reguläre Neustarts lösen keinen OTA-Health-Check aus.
+- Ein USB-Wiederherstellungsweg über die Arduino IDE bleibt erhalten.
 
-## 7. Noch zu prüfen, bevor Firmware-Code geändert wird
+**Noch nicht praktisch nachgewiesen:** Der vollständige OTA-Ablauf einschließlich erfolgreichem Update und automatischem Rollback muss am Gerät getestet werden. Die lokale Kompilierung des Health-Check-Codes wurde bereits erfolgreich bestätigt; der neue OTA-Downloadpfad benötigt noch einen Build- und Gerätetest.
 
-Am tatsächlichen Gerät und in der Arduino IDE müssen ermittelt werden:
+## 7. Bereits geprüfte Gerätebasis
 
-- erkannte Flash-Größe des konkreten ESP32-C3-Boards;
-- aktuell ausgewählte Partition Scheme-Einstellung;
-- daraus resultierende Größe der OTA-App-Partitionen;
-- Größe des kompilierten Firmware-Binärabbilds;
-- Unterstützung und Konfiguration des Bootloader-Rollbacks im verwendeten Arduino-ESP32-Core.
+Für das verwendete ESP32-C3-Gerät sind folgende Voraussetzungen bestätigt:
 
-Erst nach diesen Prüfungen werden Partitionierung, OTA-Download und Installationslogik implementiert. Die laufende Firmware wird bis dahin nicht verändert.
+- Partition Scheme: `No FS 4MB (2MB APP x2)`
+- `app0` und `app1`: jeweils 2.031.616 Bytes
+- Bootloader-App-Rollback im Firmware-Build aktiviert
+- Arduino-ESP32 Core 3.3.7
+- Die Firmware mit OTA-Health-Check ließ sich lokal kompilieren.
+
+Die Kompilierung des vollständigen OTA-Downloadpfads und der anschließende Gerätetest stehen noch aus.

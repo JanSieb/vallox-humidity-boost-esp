@@ -3621,6 +3621,13 @@ void checkOtaManifest()
 {
     if (WiFi.status() != WL_CONNECTED || otaUpdateRunning) return;
 
+    struct tm currentTime;
+    if (!getSystemTime(currentTime)) {
+        // TLS-Zertifikate können erst nach erfolgreicher NTP-Synchronisierung
+        // zuverlässig geprüft werden. Der nächste Loop versucht es erneut.
+        return;
+    }
+
     otaUpdateAvailable = false;
     otaAvailableVersion = "";
     otaFirmwareUrl = "";
@@ -3644,7 +3651,11 @@ void checkOtaManifest()
 
     int code = http.GET();
     if (code != HTTP_CODE_OK) {
-        otaCheckError = "Manifest nicht erreichbar (HTTP " + String(code) + ").";
+        // Noch kein Release-Manifest veröffentlicht: kein Update anbieten,
+        // aber auch keinen dauerhaften Fehler in der Oberfläche anzeigen.
+        if (code != HTTP_CODE_NOT_FOUND) {
+            otaCheckError = "Manifest nicht erreichbar (HTTP " + String(code) + ").";
+        }
         http.end();
         lastOtaCheckAt = millis();
         otaCheckDone = true;
@@ -3721,6 +3732,12 @@ void handleOtaStatus()
 
 void handleOtaCheck()
 {
+    struct tm currentTime;
+    if (!getSystemTime(currentTime)) {
+        server.send(503, "text/plain", "Warte auf die NTP-Zeitsynchronisierung.");
+        return;
+    }
+
     if (boostState != BOOST_NORMAL || otaUpdateRunning) {
         server.send(409, "application/json", "{\"error\":\"Update-Prüfung derzeit nicht möglich.\"}");
         return;
@@ -3799,7 +3816,7 @@ bool installOtaFirmware()
         return false;
     }
 
-    WiFiClient* stream = http.getStreamPtr();
+    NetworkClient* stream = http.getStreamPtr();
     uint8_t buffer[1024];
     size_t received = 0;
     unsigned long lastDataAt = millis();
@@ -5723,10 +5740,10 @@ void loop()
             }
             updateHumidityHistory();
 
-            if (boostState == BOOST_NORMAL && !otaCheckDone) {
-                checkOtaManifest();
-            } else if (boostState == BOOST_NORMAL && otaCheckDone &&
-                       now - lastOtaCheckAt >= OTA_CHECK_INTERVAL_MS) {
+            struct tm otaTime;
+            if (boostState == BOOST_NORMAL && getSystemTime(otaTime) &&
+                (!otaCheckDone ||
+                 now - lastOtaCheckAt >= OTA_CHECK_INTERVAL_MS)) {
                 checkOtaManifest();
             }
         } else {

@@ -4261,6 +4261,30 @@ bool installOtaFirmware()
         return false;
     }
 
+    esp_ota_img_states_t newImageState = ESP_OTA_IMG_UNDEFINED;
+    esp_err_t stateResult =
+        esp_ota_get_state_partition(updatePartition, &newImageState);
+
+    Serial.println("=== OTA-Aktivierungsdiagnose ===");
+    Serial.print("Neuer Slot: ");
+    Serial.print(updatePartition->label);
+    Serial.print(" @ 0x");
+    Serial.println(updatePartition->address, HEX);
+    Serial.print("Statusabfrage: ");
+    Serial.println(esp_err_to_name(stateResult));
+
+    if (stateResult == ESP_OK) {
+        Serial.print("Status nach esp_ota_set_boot_partition(): ");
+        Serial.print(otaImageStateName(newImageState));
+        Serial.print(" (");
+        Serial.print((int)newImageState);
+        Serial.println(")");
+
+        if (newImageState != ESP_OTA_IMG_NEW) {
+            Serial.println("WARNUNG: Neuer Slot wurde nicht als OTA_IMG_NEW markiert.");
+        }
+    }
+
     return true;
 }
 
@@ -5925,8 +5949,37 @@ void WiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info)
 // OTA-Rollback / Health-Check
 // ============================================================
 
+const char* otaImageStateName(esp_ota_img_states_t state)
+{
+    switch (state) {
+        case ESP_OTA_IMG_NEW: return "NEW";
+        case ESP_OTA_IMG_PENDING_VERIFY: return "PENDING_VERIFY";
+        case ESP_OTA_IMG_VALID: return "VALID";
+        case ESP_OTA_IMG_INVALID: return "INVALID";
+        case ESP_OTA_IMG_ABORTED: return "ABORTED";
+        case ESP_OTA_IMG_UNDEFINED: return "UNDEFINED";
+        default: return "UNKNOWN";
+    }
+}
+
+
 void beginOtaHealthCheckIfRequired()
 {
+    Serial.println();
+    Serial.println("=== OTA-Rollback-Diagnose ===");
+
+#if defined(CONFIG_APP_ROLLBACK_ENABLE) && CONFIG_APP_ROLLBACK_ENABLE
+    Serial.println("CONFIG_APP_ROLLBACK_ENABLE: aktiviert");
+#else
+    Serial.println("CONFIG_APP_ROLLBACK_ENABLE: NICHT aktiviert / nicht definiert");
+#endif
+
+#if defined(CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE) && CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+    Serial.println("CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE: aktiviert");
+#else
+    Serial.println("CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE: NICHT aktiviert / nicht definiert");
+#endif
+
     const esp_partition_t* runningPartition =
         esp_ota_get_running_partition();
 
@@ -5935,15 +5988,36 @@ void beginOtaHealthCheckIfRequired()
         return;
     }
 
-    esp_ota_img_states_t imageState;
+    Serial.print("Laufende Partition: ");
+    Serial.print(runningPartition->label);
+    Serial.print(" @ 0x");
+    Serial.println(runningPartition->address, HEX);
 
+    const esp_partition_t* bootPartition = esp_ota_get_boot_partition();
+    if (bootPartition != nullptr) {
+        Serial.print("Ausgewählte Boot-Partition: ");
+        Serial.print(bootPartition->label);
+        Serial.print(" @ 0x");
+        Serial.println(bootPartition->address, HEX);
+    }
+
+    esp_ota_img_states_t imageState = ESP_OTA_IMG_UNDEFINED;
     esp_err_t result =
         esp_ota_get_state_partition(runningPartition, &imageState);
+
+    Serial.print("esp_ota_get_state_partition(): ");
+    Serial.println(esp_err_to_name(result));
 
     if (result != ESP_OK) {
         Serial.println("OTA-Prüfung: Kein OTA-Pending-Status – normale Firmware.");
         return;
     }
+
+    Serial.print("Image-Status: ");
+    Serial.print(otaImageStateName(imageState));
+    Serial.print(" (");
+    Serial.print((int)imageState);
+    Serial.println(")");
 
     if (imageState != ESP_OTA_IMG_PENDING_VERIFY) {
         Serial.println("OTA-Prüfung: Kein Pending-Verify-Status – keine Validierung nötig.");

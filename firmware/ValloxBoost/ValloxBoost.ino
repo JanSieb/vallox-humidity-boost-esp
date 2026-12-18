@@ -268,7 +268,7 @@ String otaReleaseNotesUrl = "";
 String otaCheckError = "";
 String otaSkippedVersion = "";
 uint64_t otaSnoozedUntilEpoch = 0;
-const unsigned long OTA_SNOOZE_SECONDS = 2UL * 60UL;
+const unsigned long OTA_SNOOZE_SECONDS = 24UL * 60UL * 60UL;
 
 uint64_t firmwareInstalledEpoch = 0;
 String firmwareInstalledBuildId = "";

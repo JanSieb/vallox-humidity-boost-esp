@@ -30,6 +30,7 @@
 #include <math.h>
 #include <time.h>
 #include "esp_system.h"
+#include "esp_ota_ops.h"
 using namespace websockets;
 
 
@@ -186,6 +187,14 @@ bool valloxHumidityResponseReceived = false;
 float currentHumidity = NAN;
 
 unsigned long lastHumidityMeasurement = 0;
+
+// OTA-Kandidatenfirmware muss innerhalb des Zeitlimits beweisen,
+// dass WLAN und eine echte Vallox-Feuchtemessung funktionieren.
+bool otaHealthCheckActive = false;
+bool otaWifiHealthy = false;
+bool otaValloxHealthy = false;
+unsigned long otaHealthCheckStartedAt = 0;
+const unsigned long OTA_HEALTH_TIMEOUT_MS = 120000UL;
 
 bool systemTimeValid = false;
 
@@ -1199,6 +1208,11 @@ bool readValloxHumidity()
         Serial.println("Keine Vallox-Feuchteantwort erhalten.");
 
         return false;
+    }
+
+    if (otaHealthCheckActive) {
+        otaValloxHealthy = true;
+        Serial.println("OTA-Prüfung: Vallox-Feuchteantwort erfolgreich.");
     }
 
     valloxWebsocket.close();
@@ -5001,6 +5015,10 @@ void processNormalWiFiConnection(unsigned long now)
 void WiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info)
 {
     if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
+        if (otaHealthCheckActive) {
+            otaWifiHealthy = true;
+            Serial.println("OTA-Prüfung: WLAN-Verbindung erfolgreich.");
+        }
         normalWiFiAttempt = 0;
         normalWiFiResetPending = false;
     }
@@ -5018,6 +5036,87 @@ void WiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info)
 
 
 // ============================================================
+// OTA-Rollback / Health-Check
+// ============================================================
+
+void beginOtaHealthCheckIfRequired()
+{
+    const esp_partition_t* runningPartition =
+        esp_ota_get_running_partition();
+
+    if (runningPartition == nullptr) {
+        Serial.println("OTA-Prüfung: Aktive Firmware-Partition nicht ermittelbar.");
+        return;
+    }
+
+    esp_ota_img_states_t imageState;
+
+    esp_err_t result =
+        esp_ota_get_state_partition(runningPartition, &imageState);
+
+    if (result != ESP_OK) {
+        Serial.println("OTA-Prüfung: Kein OTA-Pending-Status – normale Firmware.");
+        return;
+    }
+
+    if (imageState != ESP_OTA_IMG_PENDING_VERIFY) {
+        Serial.println("OTA-Prüfung: Kein Pending-Verify-Status – keine Validierung nötig.");
+        return;
+    }
+
+    otaHealthCheckActive = true;
+    otaHealthCheckStartedAt = millis();
+
+    Serial.println();
+    Serial.println("========================================");
+    Serial.println("OTA-Kandidatenfirmware erkannt.");
+    Serial.println("Health-Check gestartet (Zeitlimit: 120 Sekunden).");
+    Serial.println("Erforderlich: WLAN und erfolgreiche Vallox-Feuchtemessung.");
+    Serial.println("========================================");
+}
+
+
+void processOtaHealthCheck()
+{
+    if (!otaHealthCheckActive) {
+        return;
+    }
+
+    if (otaWifiHealthy && otaValloxHealthy) {
+        Serial.println("OTA-Prüfung erfolgreich. Firmware wird dauerhaft bestätigt.");
+
+        esp_err_t result =
+            esp_ota_mark_app_valid_cancel_rollback();
+
+        if (result == ESP_OK) {
+            otaHealthCheckActive = false;
+            Serial.println("OTA-Firmware erfolgreich als gültig markiert.");
+        } else {
+            Serial.print("FEHLER beim Bestätigen der OTA-Firmware: ");
+            Serial.println(esp_err_to_name(result));
+        }
+
+        return;
+    }
+
+    if (millis() - otaHealthCheckStartedAt >= OTA_HEALTH_TIMEOUT_MS) {
+        Serial.println("OTA-Prüfung fehlgeschlagen: Health-Check-Zeitlimit überschritten.");
+        Serial.print("WLAN erfolgreich: ");
+        Serial.println(otaWifiHealthy ? "ja" : "nein");
+        Serial.print("Vallox-Feuchteantwort erfolgreich: ");
+        Serial.println(otaValloxHealthy ? "ja" : "nein");
+        Serial.println("Firmware wird verworfen; Rückkehr zur vorherigen Version.");
+
+        esp_err_t result =
+            esp_ota_mark_app_invalid_rollback_and_reboot();
+
+        Serial.print("Rollback-Aufruf zurückgekehrt: ");
+        Serial.println(esp_err_to_name(result));
+    }
+}
+
+
+// ============================================================
 // Setup
 // ============================================================
 
@@ -5029,6 +5128,10 @@ void setup()
     loadRestartInfo();
 
     Serial.begin(115200);
+
+    // Nur ein echter OTA-Pending-Verify-Start aktiviert den Health-Check.
+    // Normale USB-Uploads und Erststarts bleiben davon unberührt.
+    beginOtaHealthCheckIfRequired();
 
     // Den persistenten Zähler möglichst früh in jedem Boot erhöhen.
     Preferences bootPreferences;
@@ -5168,6 +5271,8 @@ void loop()
 {
     processSerialCommands();
     const unsigned long now = millis();
+
+    processOtaHealthCheck();
 
     if (!bootCounterReset &&
         now - bootStartedAt >= BOOT_COUNTER_RESET_MS) {

@@ -3628,9 +3628,7 @@ void checkOtaManifest()
     otaCheckError = "";
 
     HTTPClient http;
-    http.setConnectTimeout(5000);
-    http.setTimeout(5000);
-    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+
     if (!http.begin(OTA_MANIFEST_URL)) {
         otaCheckError = "Manifest-Verbindung konnte nicht gestartet werden.";
         lastOtaCheckAt = millis();
@@ -3638,6 +3636,9 @@ void checkOtaManifest()
         return;
     }
 
+    http.setConnectTimeout(5000);
+    http.setTimeout(5000);
+    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
     http.useBuiltinCACertBundle();
 
     int code = http.GET();
@@ -3769,14 +3770,15 @@ bool installOtaFirmware()
     }
 
     HTTPClient http;
-    http.setConnectTimeout(10000);
-    http.setTimeout(10000);
-    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+
     if (!http.begin(otaFirmwareUrl)) {
         otaCheckError = "Firmware-Download konnte nicht gestartet werden.";
         return false;
     }
 
+    http.setConnectTimeout(10000);
+    http.setTimeout(10000);
+    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
     http.useBuiltinCACertBundle();
 
     int code = http.GET();

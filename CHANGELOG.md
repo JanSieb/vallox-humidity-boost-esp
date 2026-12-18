@@ -4,7 +4,7 @@
 
 ## Unreleased
 
-- OTA-Updatepfad ergänzt: Manifestprüfung über HTTPS mit CA-Zertifikatsbundle, Versions-/Board-/URL-Prüfung und persistentem Überspringen einzelner Versionen.
+- OTA-Updatepfad ergänzt: Manifestprüfung über HTTPS mit eingebetteten, expliziten Root-Zertifikaten, Versions-/Board-/URL-Prüfung und persistentem Überspringen einzelner Versionen.
 - Firmware-Download in den inaktiven OTA-Slot mit Größenkontrolle, SHA-256-Prüfung über die vollständige Binärdatei und Imagevalidierung vor Aktivierung.
 - Weboberfläche um Update-Hinweis sowie Aktionen zum Installieren, Überspringen und erneuten Prüfen erweitert.
 - OTA-Health-Check mit 120-Sekunden-Frist: WLAN und echte Vallox-Feuchteantwort müssen erfolgreich sein; andernfalls automatischer Rollback. Normale USB-Starts sind davon ausgenommen.

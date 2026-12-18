@@ -2348,6 +2348,7 @@ String pageHeader(const String& title, bool wide = false)
     html += "cursor:pointer;}";
 
     html += ".secondary{background:#666;}";
+    html += "button:disabled{background:#aaa;color:#eee;cursor:wait;opacity:1;}";
 
     html += ".success{color:#176b2c;}";
 
@@ -4507,7 +4508,7 @@ void handleVersionManagement()
     html += "<button type='button' class='secondary' onclick='vmLater()'>Update zurückstellen (24 Stunden)</button> ";
     html += "<button type='button' class='secondary' onclick='vmSkip()'>Version überspringen</button>";
     html += "</div>";
-    html += "<p><button id='vm-check-button' type='button' class='secondary' onclick='vmCheck()'>Erneut nach Updates suchen</button></p>";
+    html += "<p><button id='vm-check-button' type='button' onclick='vmCheck()'>Erneut nach Updates suchen</button></p>";
     html += "<h2>Wiederherstellung</h2>";
     html += "<p id='vm-rollback-info'>Prüfe verfügbaren Rückfallstand ...</p>";
     html += "<button id='vm-rollback' type='button' class='secondary' onclick='vmRollback()' style='display:none'>Rollback auf vorherige Version</button>";

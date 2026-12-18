@@ -93,7 +93,8 @@ Der Firmwarewechsel selbst ist ein synchroner Vorgang. Während des Downloads un
 
 In der Firmware umgesetzt:
 
-- HTTPS mit dem eingebauten CA-Zertifikatsbundle; keine deaktivierte TLS-Prüfung wie `setInsecure()`. Die NTP-Zeit muss vor der HTTPS-Prüfung gültig sein.
+- HTTPS mit explizit eingebetteten Root-Zertifikaten für die derzeit verwendeten GitHub-Endpunkte (ISRG Root X1 und Sectigo Public Server Authentication Root E46); keine deaktivierte TLS-Prüfung wie `setInsecure()`. Die NTP-Zeit muss vor der HTTPS-Prüfung gültig sein.
+- Die Root-Zertifikate sind bewusst fest in der Firmware hinterlegt. Bei einer CA-Umstellung auf den GitHub-Endpunkten muss der Trust Store geprüft und gegebenenfalls mit einem Firmware-Update erweitert werden.
 - Prüfung von Manifest-Version, Kanal, SemVer-Version, Zielplattform, URL-Host und SHA-256-Format.
 - Firmware-Download in den inaktiven OTA-Slot; Größenprüfung gegen die tatsächliche Partitionsgröße.
 - SHA-256-Prüfung über exakt alle heruntergeladenen Binärbytes, bevor der neue Slot aktiviert wird.

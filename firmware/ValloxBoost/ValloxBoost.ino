@@ -31,6 +31,7 @@
 #include <time.h>
 #include "esp_system.h"
 #include "esp_ota_ops.h"
+#include "esp_partition.h"
 using namespace websockets;
 
 
@@ -48,6 +49,10 @@ const int SETUP_BOOT_THRESHOLD = 3;
 const byte DNS_PORT = 53;
 
 const char* MDNS_HOSTNAME = "vallox-boost";
+
+const char* FIRMWARE_VERSION = "1.1.0";
+const char* OTA_MANIFEST_URL = "https://raw.githubusercontent.com/JanSieb/vallox-humidity-boost-esp/main/ota/latest.json";
+const unsigned long OTA_CHECK_INTERVAL_MS = 24UL * 60UL * 60UL * 1000UL;
 
 const unsigned long WIFI_TIMEOUT_MS = 5000;
 const unsigned long WIFI_RETRY_RESET_DELAY_MS = 500;
@@ -195,6 +200,17 @@ bool otaWifiHealthy = false;
 bool otaValloxHealthy = false;
 unsigned long otaHealthCheckStartedAt = 0;
 const unsigned long OTA_HEALTH_TIMEOUT_MS = 120000UL;
+
+bool otaUpdateAvailable = false;
+bool otaCheckDone = false;
+bool otaUpdateRunning = false;
+unsigned long lastOtaCheckAt = 0;
+String otaAvailableVersion = "";
+String otaFirmwareUrl = "";
+String otaFirmwareSha256 = "";
+String otaReleaseNotesUrl = "";
+String otaCheckError = "";
+String otaSkippedVersion = "";
 
 bool systemTimeValid = false;
 
@@ -3537,6 +3553,346 @@ void handleGraph()
 
 
 // ============================================================
+// OTA-Update-Infrastruktur
+// ============================================================
+
+bool extractJsonString(const String& json, const char* key, String& value)
+{
+    String marker = String("\"") + key + "\"";
+    int position = json.indexOf(marker);
+    if (position < 0) return false;
+
+    position = json.indexOf(':', position + marker.length());
+    if (position < 0) return false;
+    position++;
+
+    while (position < (int)json.length() &&
+           (json[position] == ' ' || json[position] == '\\n' ||
+            json[position] == '\\r' || json[position] == '\\t')) {
+        position++;
+    }
+
+    if (position >= (int)json.length() || json[position] != '\"') return false;
+    position++;
+    int end = json.indexOf('\"', position);
+    if (end < 0) return false;
+
+    value = json.substring(position, end);
+    return value.indexOf('\\\\') < 0;
+}
+
+
+bool parseFirmwareVersion(const String& version, unsigned long& major,
+                          unsigned long& minor, unsigned long& patch)
+{
+    char trailing = 0;
+    return sscanf(version.c_str(), "%lu.%lu.%lu%c",
+                  &major, &minor, &patch, &trailing) == 3;
+}
+
+
+bool isVersionNewer(const String& candidate, const String& current)
+{
+    unsigned long cMajor, cMinor, cPatch;
+    unsigned long lMajor, lMinor, lPatch;
+
+    if (!parseFirmwareVersion(candidate, cMajor, cMinor, cPatch) ||
+        !parseFirmwareVersion(current, lMajor, lMinor, lPatch)) {
+        return false;
+    }
+
+    if (cMajor != lMajor) return cMajor > lMajor;
+    if (cMinor != lMinor) return cMinor > lMinor;
+    return cPatch > lPatch;
+}
+
+
+void loadOtaSkippedVersion()
+{
+    Preferences prefs;
+    prefs.begin("ota", true);
+    otaSkippedVersion = prefs.getString("skipped", "");
+    prefs.end();
+}
+
+
+void checkOtaManifest()
+{
+    if (WiFi.status() != WL_CONNECTED || otaUpdateRunning) return;
+
+    otaUpdateAvailable = false;
+    otaAvailableVersion = "";
+    otaFirmwareUrl = "";
+    otaFirmwareSha256 = "";
+    otaReleaseNotesUrl = "";
+    otaCheckError = "";
+
+    HTTPClient http;
+    http.setConnectTimeout(5000);
+    http.setTimeout(5000);
+    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+    http.useBuiltinCACertBundle();
+
+    if (!http.begin(OTA_MANIFEST_URL)) {
+        otaCheckError = "Manifest-Verbindung konnte nicht gestartet werden.";
+        lastOtaCheckAt = millis();
+        otaCheckDone = true;
+        return;
+    }
+
+    int code = http.GET();
+    if (code != HTTP_CODE_OK) {
+        otaCheckError = "Manifest nicht erreichbar (HTTP " + String(code) + ").";
+        http.end();
+        lastOtaCheckAt = millis();
+        otaCheckDone = true;
+        return;
+    }
+
+    String manifest = http.getString();
+    http.end();
+
+    String manifestVersion, channel, board;
+    bool valid =
+        extractJsonString(manifest, "version", otaAvailableVersion) &&
+        extractJsonString(manifest, "channel", channel) &&
+        extractJsonString(manifest, "board", board) &&
+        extractJsonString(manifest, "firmware_url", otaFirmwareUrl) &&
+        extractJsonString(manifest, "sha256", otaFirmwareSha256) &&
+        extractJsonString(manifest, "release_notes_url", otaReleaseNotesUrl);
+
+    unsigned long vMajor, vMinor, vPatch;
+    if (!valid || channel != "stable" || board != "esp32c3" ||
+        !parseFirmwareVersion(otaAvailableVersion, vMajor, vMinor, vPatch) ||
+        !otaFirmwareUrl.startsWith("https://github.com/JanSieb/vallox-humidity-boost-esp/releases/download/") ||
+        otaFirmwareSha256.length() != 64 ||
+        !otaReleaseNotesUrl.startsWith("https://github.com/JanSieb/vallox-humidity-boost-esp/releases/tag/")) {
+        otaCheckError = "Manifest ungültig oder nicht für ESP32-C3/stable bestimmt.";
+        otaAvailableVersion = "";
+        otaFirmwareUrl = "";
+        otaFirmwareSha256 = "";
+        otaReleaseNotesUrl = "";
+    } else {
+        for (size_t i = 0; i < otaFirmwareSha256.length(); i++) {
+            char ch = otaFirmwareSha256[i];
+            if (!isxdigit((unsigned char)ch)) valid = false;
+        }
+        if (!valid) {
+            otaCheckError = "SHA-256 im Manifest ist ungültig.";
+            otaAvailableVersion = "";
+        } else {
+            loadOtaSkippedVersion();
+            otaUpdateAvailable =
+                isVersionNewer(otaAvailableVersion, FIRMWARE_VERSION) &&
+                otaAvailableVersion != otaSkippedVersion;
+        }
+    }
+
+    lastOtaCheckAt = millis();
+    otaCheckDone = true;
+
+    Serial.print("OTA-Prüfung abgeschlossen. Installiert: ");
+    Serial.print(FIRMWARE_VERSION);
+    Serial.print(" / angeboten: ");
+    Serial.println(otaAvailableVersion.length() ? otaAvailableVersion : "kein gültiges Update");
+}
+
+
+String otaStatusJson()
+{
+    String json = "{\"currentVersion\":\"" + String(FIRMWARE_VERSION) + "\",\"available\":";
+    json += otaUpdateAvailable ? "true" : "false";
+    json += ",\"version\":\"" + otaAvailableVersion + "\"";
+    json += ",\"error\":\"" + htmlEscape(otaCheckError) + "\"";
+    json += ",\"checking\":";
+    json += otaCheckDone ? "false" : "true";
+    json += "}";
+    return json;
+}
+
+
+void handleOtaStatus()
+{
+    server.send(200, "application/json", otaStatusJson());
+}
+
+
+void handleOtaCheck()
+{
+    if (boostState != BOOST_NORMAL || otaUpdateRunning) {
+        server.send(409, "application/json", "{\\"error\\":\\"Update-Prüfung derzeit nicht möglich.\\"}");
+        return;
+    }
+    checkOtaManifest();
+    server.send(200, "application/json", otaStatusJson());
+}
+
+
+void handleOtaSkip()
+{
+    if (!otaUpdateAvailable || otaAvailableVersion.isEmpty()) {
+        server.send(409, "text/plain", "Kein Update zum Überspringen vorhanden.");
+        return;
+    }
+
+    Preferences prefs;
+    prefs.begin("ota", false);
+    prefs.putString("skipped", otaAvailableVersion);
+    prefs.end();
+
+    otaSkippedVersion = otaAvailableVersion;
+    otaUpdateAvailable = false;
+    server.send(200, "application/json", otaStatusJson());
+}
+
+
+bool installOtaFirmware()
+{
+    if (!otaUpdateAvailable || otaFirmwareUrl.isEmpty() ||
+        boostState != BOOST_NORMAL || WiFi.status() != WL_CONNECTED) {
+        otaCheckError = "Update ist derzeit nicht möglich (WLAN/BOOST-Status).";
+        return false;
+    }
+
+    // Vor dem Update den tatsächlichen Vallox-Zustand prüfen.
+    if (!readValloxHumidity() || currentValloxProfile == VALLOX_PROFILE_UNKNOWN ||
+        currentValloxProfile == VALLOX_PROFILE_BOOST) {
+        otaCheckError = "Update gesperrt: Vallox-Zustand nicht sicher NORMAL.";
+        return false;
+    }
+
+    const esp_partition_t* updatePartition =
+        esp_ota_get_next_update_partition(nullptr);
+    if (updatePartition == nullptr) {
+        otaCheckError = "Keine OTA-Update-Partition gefunden.";
+        return false;
+    }
+
+    HTTPClient http;
+    http.setConnectTimeout(10000);
+    http.setTimeout(10000);
+    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+    http.useBuiltinCACertBundle();
+
+    if (!http.begin(otaFirmwareUrl)) {
+        otaCheckError = "Firmware-Download konnte nicht gestartet werden.";
+        return false;
+    }
+
+    int code = http.GET();
+    int imageSize = http.getSize();
+    if (code != HTTP_CODE_OK || imageSize <= 0 ||
+        (size_t)imageSize > updatePartition->size) {
+        otaCheckError = "Firmware-Download ungültig oder zu groß (HTTP " + String(code) + ").";
+        http.end();
+        return false;
+    }
+
+    esp_ota_handle_t otaHandle = 0;
+    esp_err_t result = esp_ota_begin(updatePartition, (size_t)imageSize, &otaHandle);
+    if (result != ESP_OK) {
+        otaCheckError = "OTA-Partition konnte nicht vorbereitet werden: " + String(esp_err_to_name(result));
+        http.end();
+        return false;
+    }
+
+    WiFiClient* stream = http.getStreamPtr();
+    uint8_t buffer[1024];
+    size_t received = 0;
+    unsigned long lastDataAt = millis();
+    bool writeOk = true;
+
+    while (received < (size_t)imageSize) {
+        size_t availableBytes = stream->available();
+        if (availableBytes == 0) {
+            if (!http.connected() && stream->available() == 0) break;
+            if (millis() - lastDataAt > 15000UL) break;
+            delay(2);
+            continue;
+        }
+
+        size_t chunk = availableBytes;
+        if (chunk > sizeof(buffer)) chunk = sizeof(buffer);
+        if (chunk > (size_t)imageSize - received) chunk = (size_t)imageSize - received;
+
+        int bytesRead = stream->readBytes(buffer, chunk);
+        if (bytesRead <= 0) break;
+
+        result = esp_ota_write(otaHandle, buffer, bytesRead);
+        if (result != ESP_OK) {
+            writeOk = false;
+            break;
+        }
+
+        received += (size_t)bytesRead;
+        lastDataAt = millis();
+    }
+
+    http.end();
+
+    if (!writeOk || received != (size_t)imageSize) {
+        esp_ota_abort(otaHandle);
+        otaCheckError = "Firmware-Download unvollständig oder Flash-Schreibfehler.";
+        return false;
+    }
+
+    result = esp_ota_end(otaHandle);
+    if (result != ESP_OK) {
+        otaCheckError = "Firmware-Image ungültig: " + String(esp_err_to_name(result));
+        return false;
+    }
+
+    uint8_t digest[32];
+    result = esp_partition_get_sha256(updatePartition, digest);
+    if (result != ESP_OK) {
+        otaCheckError = "SHA-256 der geschriebenen Firmware konnte nicht berechnet werden.";
+        return false;
+    }
+
+    char digestHex[65];
+    for (int i = 0; i < 32; i++) sprintf(&digestHex[i * 2], "%02x", digest[i]);
+    digestHex[64] = '\\0';
+
+    String expectedHash = otaFirmwareSha256;
+    expectedHash.toLowerCase();
+    if (expectedHash != String(digestHex)) {
+        otaCheckError = "SHA-256 stimmt nicht überein. Firmware wird nicht aktiviert.";
+        return false;
+    }
+
+    result = esp_ota_set_boot_partition(updatePartition);
+    if (result != ESP_OK) {
+        otaCheckError = "Neuer Firmware-Slot konnte nicht aktiviert werden: " + String(esp_err_to_name(result));
+        return false;
+    }
+
+    return true;
+}
+
+
+void handleOtaUpdate()
+{
+    if (otaUpdateRunning) {
+        server.send(409, "text/plain", "Update läuft bereits.");
+        return;
+    }
+
+    otaUpdateRunning = true;
+    otaCheckError = "Firmware wird heruntergeladen und geprüft ...";
+
+    if (!installOtaFirmware()) {
+        otaUpdateRunning = false;
+        server.send(500, "application/json", otaStatusJson());
+        return;
+    }
+
+    server.send(200, "text/plain", "Update erfolgreich geschrieben und geprüft. Neustart ...");
+    delay(700);
+    ESP.restart();
+}
+
+
+// ============================================================
 // Webserver: Hauptseite
 // ============================================================
 
@@ -3614,6 +3970,14 @@ void handleRoot()
     html += "</form>";
     html += "</div>";
 
+    html += "<div class='card' id='ota-card' style='display:none'>";
+    html += "<h2>Firmware-Update</h2>";
+    html += "<p id='ota-message' class='small'>Suche nach Updates ...</p>";
+    html += "<button id='ota-update-button' type='button' onclick='startOtaUpdate()' style='display:none'>Update installieren</button>";
+    html += " <button id='ota-skip-button' type='button' class='secondary' onclick='skipOtaUpdate()' style='display:none'>Version überspringen</button>";
+    html += "<button id='ota-check-button' type='button' class='secondary' onclick='checkOtaNow()'>Erneut prüfen</button>";
+    html += "</div>";
+
     html += "<div class='card'>";
     html += "<a class='button secondary' href='/config'>App-Konfiguration</a>";
     html += "</div>";
@@ -3642,8 +4006,20 @@ void handleRoot()
     html += "document.getElementById('status-error').style.display='block';";
     html += "});";    html += "}";
 
+    html += "function refreshOtaStatus(){fetch('/ota-status').then(r=>r.json()).then(d=>{";
+    html += "const card=document.getElementById('ota-card');";
+    html += "if(d.available || d.error){card.style.display='block';}";
+    html += "document.getElementById('ota-message').textContent=d.available?'Version '+d.version+' verfügbar (installiert: '+d.currentVersion+').':(d.error||'Firmware aktuell ('+d.currentVersion+').');";
+    html += "document.getElementById('ota-update-button').style.display=d.available?'inline-block':'none';";
+    html += "document.getElementById('ota-skip-button').style.display=d.available?'inline-block':'none';";
+    html += "}).catch(()=>{});}";
+    html += "function checkOtaNow(){fetch('/ota-check',{method:'POST'}).then(()=>refreshOtaStatus());}";
+    html += "function skipOtaUpdate(){fetch('/ota-skip',{method:'POST'}).then(()=>refreshOtaStatus());}";
+    html += "function startOtaUpdate(){if(!confirm('Firmware jetzt installieren? Der Controller startet anschließend neu.'))return;document.getElementById('ota-message').textContent='Update läuft ...';fetch('/ota-update',{method:'POST'}).then(r=>r.text()).then(t=>{document.getElementById('ota-message').textContent=t;}).catch(()=>{document.getElementById('ota-message').textContent='Update-Verbindung unterbrochen.';});}";
     html += "refreshStatus();";
+    html += "refreshOtaStatus();";
     html += "setInterval(refreshStatus,2000);";
+    html += "setInterval(refreshOtaStatus,30000);";
     html += "</script>";
 
     html += pageFooter();
@@ -4879,6 +5255,11 @@ void startWebServer()
 
     server.on("/status", HTTP_GET, handleStatus);
 
+    server.on("/ota-status", HTTP_GET, handleOtaStatus);
+    server.on("/ota-check", HTTP_POST, handleOtaCheck);
+    server.on("/ota-skip", HTTP_POST, handleOtaSkip);
+    server.on("/ota-update", HTTP_POST, handleOtaUpdate);
+
     server.on("/details", HTTP_GET, handleDetails);
 
     server.on("/history", HTTP_GET, handleGraph);
@@ -5321,6 +5702,13 @@ void loop()
                 Serial.println(WiFi.localIP());
             }
             updateHumidityHistory();
+
+            if (boostState == BOOST_NORMAL && !otaCheckDone) {
+                checkOtaManifest();
+            } else if (boostState == BOOST_NORMAL && otaCheckDone &&
+                       now - lastOtaCheckAt >= OTA_CHECK_INTERVAL_MS) {
+                checkOtaManifest();
+            }
         } else {
             networkServicesStarted = false;
             processNormalWiFiConnection(now);

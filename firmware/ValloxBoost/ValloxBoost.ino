@@ -236,6 +236,13 @@ enum ValloxProfile {
 ValloxProfile currentValloxProfile =
     VALLOX_PROFILE_UNKNOWN;
 
+// Rohwerte der letzten Vallox-Profilantwort für OTA-Diagnose.
+uint16_t valloxRawState = 0xFFFF;
+uint16_t valloxRawBoostTimer = 0xFFFF;
+uint16_t valloxRawFireplaceTimer = 0xFFFF;
+uint16_t valloxRawExtraTimer = 0xFFFF;
+bool valloxProfileDataReceived = false;
+
 ValloxProfile previousValloxProfile =
     VALLOX_PROFILE_UNKNOWN;
 
@@ -1231,6 +1238,9 @@ void onValloxHumidityMessage(WebsocketsMessage message)
         ((uint16_t)data[STATE_BYTE_OFFSET] << 8) |
         data[STATE_BYTE_OFFSET + 1];
 
+    valloxRawState = state;
+    valloxProfileDataReceived = true;
+
     uint16_t boostTimer =
         ((uint16_t)data[BOOST_TIMER_BYTE_OFFSET] << 8) |
         data[BOOST_TIMER_BYTE_OFFSET + 1];
@@ -1242,6 +1252,10 @@ void onValloxHumidityMessage(WebsocketsMessage message)
     uint16_t extraTimer =
         ((uint16_t)data[EXTRA_TIMER_BYTE_OFFSET] << 8) |
         data[EXTRA_TIMER_BYTE_OFFSET + 1];
+
+    valloxRawBoostTimer = boostTimer;
+    valloxRawFireplaceTimer = fireplaceTimer;
+    valloxRawExtraTimer = extraTimer;
 
     // Die Vallox-API behandelt zeitgesteuerte Profile
     // in dieser Priorität: EXTRA, FIREPLACE, BOOST.
@@ -4078,7 +4092,37 @@ bool installOtaFirmware()
     }
 
     // Vor dem Update den tatsächlichen Vallox-Zustand prüfen.
-    if (!readValloxHumidity() || currentValloxProfile == VALLOX_PROFILE_UNKNOWN ||
+    valloxRawState = 0xFFFF;
+    valloxRawBoostTimer = 0xFFFF;
+    valloxRawFireplaceTimer = 0xFFFF;
+    valloxRawExtraTimer = 0xFFFF;
+    valloxProfileDataReceived = false;
+
+    bool valloxReadOk = readValloxHumidity();
+
+    Serial.println();
+    Serial.println("=== OTA Vallox-Diagnose ===");
+    Serial.print("Abfrage erfolgreich: ");
+    Serial.println(valloxReadOk ? "JA" : "NEIN");
+    Serial.print("Profil-Daten empfangen: ");
+    Serial.println(valloxProfileDataReceived ? "JA" : "NEIN");
+    Serial.print("Rohstatus: ");
+    if (valloxRawState == 0xFFFF) Serial.println("NICHT VERFUEGBAR");
+    else Serial.println(valloxRawState);
+    Serial.print("BOOST-Timer: ");
+    if (valloxRawBoostTimer == 0xFFFF) Serial.println("NICHT VERFUEGBAR");
+    else Serial.println(valloxRawBoostTimer);
+    Serial.print("FIREPLACE-Timer: ");
+    if (valloxRawFireplaceTimer == 0xFFFF) Serial.println("NICHT VERFUEGBAR");
+    else Serial.println(valloxRawFireplaceTimer);
+    Serial.print("EXTRA-Timer: ");
+    if (valloxRawExtraTimer == 0xFFFF) Serial.println("NICHT VERFUEGBAR");
+    else Serial.println(valloxRawExtraTimer);
+    Serial.print("Erkanntes Profil: ");
+    Serial.println(valloxProfileName(currentValloxProfile));
+    Serial.println("==========================");
+
+    if (!valloxReadOk || currentValloxProfile == VALLOX_PROFILE_UNKNOWN ||
         currentValloxProfile == VALLOX_PROFILE_BOOST) {
         otaCheckError = "Update gesperrt: Vallox-Zustand nicht sicher NORMAL.";
         return false;

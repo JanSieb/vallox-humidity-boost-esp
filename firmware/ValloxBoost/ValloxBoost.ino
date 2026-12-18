@@ -53,7 +53,7 @@ const byte DNS_PORT = 53;
 
 const char* MDNS_HOSTNAME = "vallox-boost";
 
-const char* FIRMWARE_VERSION = "1.1.0";
+const char* FIRMWARE_VERSION = "1.1.2";
 const char* FIRMWARE_BUILD_ID = __DATE__ " " __TIME__;
 const char* OTA_MANIFEST_URL = "https://raw.githubusercontent.com/JanSieb/vallox-humidity-boost-esp/feature/ota-rollback-validation/ota/latest.json";
 

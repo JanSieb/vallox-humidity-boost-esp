@@ -268,7 +268,7 @@ String otaReleaseNotesUrl = "";
 String otaCheckError = "";
 String otaSkippedVersion = "";
 uint64_t otaSnoozedUntilEpoch = 0;
-const unsigned long OTA_SNOOZE_SECONDS = 24UL * 60UL * 60UL;
+const unsigned long OTA_SNOOZE_SECONDS = 2UL * 60UL;
 
 uint64_t firmwareInstalledEpoch = 0;
 String firmwareInstalledBuildId = "";
@@ -4009,6 +4009,7 @@ String otaStatusJson()
     json += ",\"releaseNotesUrl\":\"" + otaReleaseNotesUrl + "\"";
     json += ",\"deferred\":";
     json += isOtaSnoozed() ? "true" : "false";
+    json += ",\"skippedVersion\":\"" + otaSkippedVersion + "\"";
     const esp_partition_t* rollbackTarget = nullptr;
     String rollbackVersion, rollbackReason;
     bool rollbackAvailable = getSafeRollbackTarget(&rollbackTarget, rollbackVersion, rollbackReason);
@@ -4357,7 +4358,6 @@ void handleRoot()
     html += "<div class='card'>";
     html += "<a class='button secondary' href='/config'>App-Konfiguration</a>";
     html += "<p class='small'>Version: <strong id='home-firmware-version'>-</strong></p>";
-    html += "<a id='home-update-button' class='button' href='/version' style='display:none; background:#d97706;'>Update verfügbar</a>";
     html += "</div>";
 
 
@@ -4377,7 +4377,7 @@ void handleRoot()
     html += "document.getElementById('system-time').textContent = d.systemTime || '-';";
     html += "document.getElementById('last-restart').textContent = d.lastRestart || '-';";
     html += "document.getElementById('next-restart').textContent = d.nextPlannedRestart || '-';";
-    html += "document.getElementById('home-firmware-version').textContent=(d.firmwareVersion||'-')+' ('+(d.firmwareInstalledAt||'Installationszeit unbekannt')+')';";
+    html += "document.getElementById('home-firmware-version').textContent=d.firmwareVersion||'-';";
     html += "document.getElementById('status-error').style.display='none';";
 
     html += "})";
@@ -4385,13 +4385,8 @@ void handleRoot()
     html += "document.getElementById('status-error').style.display='block';";
     html += "});";    html += "}";
 
-    html += "function refreshOtaStatus(){fetch('/ota-status').then(r=>r.json()).then(d=>{";
-    html += "document.getElementById('home-update-button').style.display=(d.available&&!d.deferred)?'inline-block':'none';";
-    html += "}).catch(()=>{});}";
     html += "refreshStatus();";
-    html += "refreshOtaStatus();";
     html += "setInterval(refreshStatus,2000);";
-    html += "setInterval(refreshOtaStatus,30000);";
     html += "</script>";
 
     html += pageFooter();
@@ -4521,10 +4516,10 @@ void handleVersionManagement()
     html += "function vmRefresh(){fetch('/ota-status').then(r=>r.json()).then(d=>{";
     html += "document.getElementById('vm-current-version').textContent=d.currentVersion||'-';";
     html += "document.getElementById('vm-installed-at').textContent=d.installedAt||'Unbekannt';";
-    html += "document.getElementById('vm-available').textContent=d.available?'Version '+d.version+' ist verfügbar.':(d.error||'Kein Update verfügbar.');";
+    html += "document.getElementById('vm-available').textContent=d.available?(d.deferred?'Version '+d.version+' ist verfügbar, aber zurückgestellt.':'Version '+d.version+' ist verfügbar.'):(d.skippedVersion&&d.skippedVersion===d.version?'Version '+d.skippedVersion+' vom Benutzer übersprungen.':(d.error||'Kein Update verfügbar.'));";
     html += "document.getElementById('vm-error').style.display=d.error?'block':'none';document.getElementById('vm-error').textContent=d.error||'';";
-    html += "document.getElementById('vm-update').style.display=d.available?'inline-block':'none';";
-    html += "document.getElementById('vm-update-actions').style.display=d.available?'block':'none';";
+    html += "document.getElementById('vm-update').style.display=(d.available&&!d.deferred)?'inline-block':'none';";
+    html += "document.getElementById('vm-update-actions').style.display=(d.available&&!d.deferred)?'block':'none';";
     html += "document.getElementById('vm-release-notes').style.display=(d.available&&d.releaseNotesUrl)?'inline-block':'none';";
     html += "if(d.releaseNotesUrl)document.getElementById('vm-release-notes').href=d.releaseNotesUrl;";
     html += "document.getElementById('vm-rollback-info').textContent=d.rollbackAvailable?'Vorherige gültige Version: '+d.rollbackVersion:'Kein sicherer Rollback verfügbar. '+(d.rollbackReason||'');";

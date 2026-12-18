@@ -4358,6 +4358,7 @@ void handleRoot()
     html += "<div class='card'>";
     html += "<a class='button secondary' href='/config'>App-Konfiguration</a>";
     html += "<p class='small'>Version: <strong id='home-firmware-version'>-</strong></p>";
+    html += "<a id='home-update-button' class='button' href='/version' style='display:none; background:#d97706;'>Update verfügbar</a>";
     html += "</div>";
 
 
@@ -4387,6 +4388,11 @@ void handleRoot()
 
     html += "refreshStatus();";
     html += "setInterval(refreshStatus,2000);";
+    html += "function refreshHomeOtaStatus(){fetch('/ota-status').then(r=>r.json()).then(d=>{";
+    html += "document.getElementById('home-update-button').style.display=(d.available&&!d.deferred)?'inline-block':'none';";
+    html += "}).catch(()=>{});}";
+    html += "refreshHomeOtaStatus();";
+    html += "setInterval(refreshHomeOtaStatus,2000);";
     html += "</script>";
 
     html += pageFooter();

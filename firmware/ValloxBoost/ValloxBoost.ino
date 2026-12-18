@@ -4330,12 +4330,12 @@ void handleRoot()
     html += "</div>";
 
     html += "<div class='card'>";
-    html += "<p class='small'>Version: <strong id='home-firmware-version'>-</strong></p>";
-    html += "<a id='home-update-button' class='button' href='/version' style='display:none; background:#d97706;'>Update verfügbar</a>";
+    html += "<a class='button secondary' href='/config'>App-Konfiguration</a>";
     html += "</div>";
 
     html += "<div class='card'>";
-    html += "<a class='button secondary' href='/config'>App-Konfiguration</a>";
+    html += "<p class='small'>Version: <strong id='home-firmware-version'>-</strong></p>";
+    html += "<a id='home-update-button' class='button' href='/version' style='display:none; background:#d97706;'>Update verfügbar</a>";
     html += "</div>";
 
 

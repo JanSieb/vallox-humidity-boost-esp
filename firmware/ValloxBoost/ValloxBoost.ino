@@ -3987,6 +3987,17 @@ String otaStatusJson()
     json += ",\"error\":\"" + htmlEscape(otaCheckError) + "\"";
     json += ",\"checking\":";
     json += otaCheckDone ? "false" : "true";
+    json += ",\"installedAt\":\"" + getFirmwareInstalledAtString() + "\"";
+    json += ",\"releaseNotesUrl\":\"" + otaReleaseNotesUrl + "\"";
+    json += ",\"deferred\":";
+    json += isOtaSnoozed() ? "true" : "false";
+    const esp_partition_t* rollbackTarget = nullptr;
+    String rollbackVersion, rollbackReason;
+    bool rollbackAvailable = getSafeRollbackTarget(&rollbackTarget, rollbackVersion, rollbackReason);
+    json += ",\"rollbackAvailable\":";
+    json += rollbackAvailable ? "true" : "false";
+    json += ",\"rollbackVersion\":\"" + rollbackVersion + "\"";
+    json += ",\"rollbackReason\":\"" + htmlEscape(rollbackReason) + "\"";
     json += "}";
     return json;
 }

@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- OTA-Updatepfad ergänzt: Manifestprüfung über HTTPS mit CA-Zertifikatsbundle, Versions-/Board-/URL-Prüfung und persistentem Überspringen einzelner Versionen.
+- Firmware-Download in den inaktiven OTA-Slot mit Größenkontrolle, SHA-256-Prüfung über die vollständige Binärdatei und Imagevalidierung vor Aktivierung.
+- Weboberfläche um Update-Hinweis sowie Aktionen zum Installieren, Überspringen und erneuten Prüfen erweitert.
+- OTA-Health-Check mit 120-Sekunden-Frist: WLAN und echte Vallox-Feuchteantwort müssen erfolgreich sein; andernfalls automatischer Rollback. Normale USB-Starts sind davon ausgenommen.
 - Eigenes, optionales zweiteiliges 3D-Gehäuse als STL-Vorschlag ergänzt; Passform bisher nur mit den Platinen des Projektentwicklers erprobt.
 - Hinweise auf alternative ESP32-C3-Super-Mini-Gehäuse und den Abgleich mit der eigenen Platinenrevision ergänzt.
 - Setup-Modus über persistenten Boot-Zähler: Aktivierung ab drei Neustarts vor Ablauf von jeweils 10 Sekunden Uptime; Rücksetzung des Zählers erst nach 10 Sekunden.

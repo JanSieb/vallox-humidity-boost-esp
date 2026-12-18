@@ -3919,11 +3919,16 @@ void checkOtaManifest()
     otaReleaseNotesUrl = "";
     otaCheckError = "";
 
+    // Cache-Busting: Jede Prüfung muss das aktuelle Manifest laden.
+    uint64_t manifestEpoch = 0;
+    getCurrentSystemEpoch(manifestEpoch);
+    String manifestUrl = String(OTA_MANIFEST_URL) + "?t=" + String((uint32_t)manifestEpoch);
+
     NetworkClientSecure secureClient;
     secureClient.setCACert(OTA_ROOT_CA_CERTS);
     HTTPClient http;
 
-    if (!http.begin(secureClient, OTA_MANIFEST_URL)) {
+    if (!http.begin(secureClient, manifestUrl)) {
         otaCheckError = "Manifest-Verbindung konnte nicht gestartet werden.";
         lastOtaCheckAt = millis();
         otaCheckDone = true;

@@ -3,7 +3,7 @@
   "version": "1.1.4",
   "channel": "stable",
   "board": "esp32c3",
-  "firmware_url": "https://github.com/JanSieb/vallox-humidity-boost-esp/releases/download/v1.1.4/ValloxBoost_1.1.4-gui-fix.bin",
-  "sha256": "77a374c2d7fa42d0301a5c8d7666a23f83524f0fb34af7465a4bb32688106a6f",
+  "firmware_url": "https://github.com/JanSieb/vallox-humidity-boost-esp/releases/download/v1.1.4/ValloxBoost_1.1.4-gui-fix2.bin",
+  "sha256": "82eabfa4781b9cb4697ff651408a814d7f82e02ac32f13f4858f187072e08803",
   "release_notes_url": "https://github.com/JanSieb/vallox-humidity-boost-esp/releases/tag/v1.1.4"
 }

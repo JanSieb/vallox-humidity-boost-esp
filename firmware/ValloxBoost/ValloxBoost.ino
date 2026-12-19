@@ -302,7 +302,7 @@ void clearOtaRollbackNotice()
 
 // NUR für den gezielten Rollback-Test auf dem Feature-Branch aktivieren.
 // Die Kandidatenfirmware wird absichtlich nicht bestätigt und muss zurückrollen.
-const bool OTA_TEST_FORCE_ROLLBACK = true;
+const bool OTA_TEST_FORCE_ROLLBACK = false;
 
 // Arduino-Core 3.3.7 bestätigt OTA-Images standardmäßig bereits in initArduino(),
 // also noch vor setup(). Diese starke Implementierung überschreibt den Weak-Hook

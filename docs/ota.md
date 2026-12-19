@@ -2,7 +2,7 @@
 
 Die Firmware enthält jetzt die OTA-Update-Funktion. Sie lädt ein Manifest über HTTPS, prüft dessen Schema und Zielplattform und installiert ein Release-Abbild nur nach ausdrücklicher Bestätigung. Das Firmware-Abbild wird vor der Aktivierung bytegenau per SHA-256 geprüft. Nach dem Neustart muss die neue Firmware WLAN und eine echte Vallox-Feuchteantwort nachweisen; andernfalls wird automatisch auf die vorherige Firmware zurückgeschaltet.
 
-**Noch nicht aktiv:** Solange kein echtes Release-Asset und kein gültiges `ota/latest.json` im Standard-Branch veröffentlicht sind, wird kein Update angeboten. USB-Upload bleibt der Installations- und Wiederherstellungsweg.
+**Aktueller Stand:** Die OTA-Funktion ist im ESP32-C3-Firmwarestand implementiert und auf dem Gerät praktisch geprüft. Das Manifest `ota/latest.json` steuert, welche stabile Version angeboten wird. USB-Upload über die Arduino IDE bleibt als zusätzlicher Installations- und Wiederherstellungsweg erhalten.
 
 ## 1. Grundprinzip
 
@@ -105,7 +105,15 @@ In der Firmware umgesetzt:
 - Normale USB-Uploads und reguläre Neustarts lösen keinen OTA-Health-Check aus.
 - Ein USB-Wiederherstellungsweg über die Arduino IDE bleibt erhalten.
 
-**Noch nicht praktisch nachgewiesen:** Der vollständige OTA-Ablauf einschließlich erfolgreichem Update und automatischem Rollback muss am Gerät getestet werden. Die lokale Kompilierung des Health-Check-Codes wurde bereits erfolgreich bestätigt; der neue OTA-Downloadpfad benötigt noch einen Build- und Gerätetest.
+**Praktisch am ESP32-C3 Super Mini nachgewiesen:**
+
+- OTA-Update von Firmware 1.1.3 auf 1.1.4 mit erfolgreichem Download und übereinstimmender SHA-256-Prüfsumme.
+- Start des neuen Images im Status `PENDING_VERIFY` und erfolgreiche Validierung nach WLAN-Verbindung sowie einer echten Vallox-Feuchteantwort.
+- Dauerhafte Bestätigung des Images mit anschließendem regulärem Neustart; das Image wurde danach als `VALID` erkannt.
+- Erzwungener Test-Rollback auf die vorherige Firmware, einschließlich Anzeige der Rollback-Meldung in der Weboberfläche.
+- Ablehnung eines Downloads mit absichtlich falscher SHA-256-Prüfsumme.
+
+Die Tests wurden mit einem ESP32-C3 Super Mini, Arduino-ESP32 Core 3.3.7 und einer Vallox ValloPlus 350 MV (Software 3.1.6) durchgeführt. Andere Router-, Vallox- und Board-Kombinationen sind damit nicht automatisch als getestet anzusehen.
 
 ## 7. Bereits geprüfte Gerätebasis
 

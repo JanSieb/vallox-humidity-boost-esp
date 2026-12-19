@@ -55,7 +55,7 @@ const char* MDNS_HOSTNAME = "vallox-boost";
 
 const char* FIRMWARE_VERSION = "1.2.0";
 const char* FIRMWARE_BUILD_ID = __DATE__ " " __TIME__;
-const char* OTA_MANIFEST_URL = "https://raw.githubusercontent.com/JanSieb/vallox-humidity-boost-esp/feature/ota-rollback-validation/ota/latest.json";
+const char* OTA_MANIFEST_URL = "https://raw.githubusercontent.com/JanSieb/vallox-humidity-boost-esp/main/ota/latest.json";
 
 // Trust anchors for the GitHub endpoints used by OTA:
 // github.com: Sectigo Public Server Authentication Root E46

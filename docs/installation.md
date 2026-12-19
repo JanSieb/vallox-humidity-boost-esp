@@ -68,6 +68,16 @@ Falls das Gerät nicht automatisch eine Einrichtungsseite öffnet, die Adresse m
 
 Die Zugangsdaten werden im nichtflüchtigen Speicher des ESP32 abgelegt und bleiben bei einem Stromausfall erhalten.
 
+### Troubleshooting: Verbindung zum Heim-WLAN
+
+Wenn der ESP lange braucht, um sich mit dem Heim-WLAN zu verbinden, oder wiederholt Verbindungsversuche fehlschlagen, bitte Folgendes prüfen:
+
+- **2,4-GHz-WLAN:** Der ESP32-C3 unterstützt WLAN im 2,4-GHz-Band, nicht 5 GHz. Im Router muss daher ein 2,4-GHz-WLAN aktiviert sein. Ein gemeinsamer WLAN-Name für 2,4 und 5 GHz ist möglich, sofern der Router 2,4-GHz-Geräte damit verbindet.
+- **WPA2:** WPA2-Personal muss vom Router angeboten beziehungsweise zugelassen werden.
+- **Mischbetrieb prüfen:** Falls der Router WPA2/WPA3 im Mischbetrieb verwendet und die Verbindung instabil bleibt, testweise ausdrücklich **WPA2** als Sicherheitsmodus einstellen. Bei unseren Gerätetests hat diese Umstellung die wiederholten Verbindungsprobleme beseitigt.
+
+Die konkrete Kompatibilität kann vom Router und dessen Firmware abhängen. WPA2-only ist daher ein gezielter Troubleshooting-Schritt, nicht grundsätzlich für jedes Netzwerk erforderlich.
+
 Wenn die Verbindung nicht gelingt, bleibt der Setup-AP bis zum Ablauf seiner maximalen Laufzeit von 3 Minuten verfügbar. Danach wird er abgeschaltet. Der ESP versucht anschließend mit den gespeicherten Zugangsdaten die Verbindung herzustellen. Jeder Verbindungszyklus umfasst zwei Versuche mit jeweils 5 Sekunden Zeitlimit. Scheitert der erste Versuch, wird die WLAN-Schnittstelle vollständig ausgeschaltet, nach 500 ms wieder als Client aktiviert und der zweite Versuch gestartet. Scheitern beide Versuche, beginnt nach 30 Sekunden ein neuer Zyklus. Ein fehlgeschlagener WLAN-Verbindungsversuch öffnet den Setup-AP nicht automatisch erneut.
 
 ## 6. Vallox-Anlage verbinden

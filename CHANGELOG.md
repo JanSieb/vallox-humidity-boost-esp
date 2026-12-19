@@ -4,10 +4,14 @@
 
 ## Unreleased
 
+## 1.2.0 - 2026-12-19
+
 - OTA-Updatepfad ergänzt: Manifestprüfung über HTTPS mit eingebetteten, expliziten Root-Zertifikaten, Versions-/Board-/URL-Prüfung und persistentem Überspringen einzelner Versionen.
 - Firmware-Download in den inaktiven OTA-Slot mit Größenkontrolle, SHA-256-Prüfung über die vollständige Binärdatei und Imagevalidierung vor Aktivierung.
 - Weboberfläche um Update-Hinweis sowie Aktionen zum Installieren, Überspringen und erneuten Prüfen erweitert.
-- OTA-Health-Check mit 120-Sekunden-Frist: WLAN und echte Vallox-Feuchteantwort müssen erfolgreich sein; andernfalls automatischer Rollback. Normale USB-Starts sind davon ausgenommen.
+- OTA-Health-Check mit maximal 120 Sekunden Prüfzeit: WLAN und echte Vallox-Feuchteantwort müssen erfolgreich sein; andernfalls automatischer Rollback. Bei erfolgreichem Nachweis wird die Firmware sofort bestätigt. Normale USB-Starts sind davon ausgenommen.
+- OTA-Update, SHA-256-Ablehnung, erfolgreiche Firmwarevalidierung nach Neustart und automatischer Rollback auf dem ESP32-C3 praktisch geprüft.
+- WLAN-Troubleshooting um Hinweise zu 2,4 GHz, WPA2 und WPA2-only als Diagnose bei instabilem WPA2/WPA3-Mischbetrieb ergänzt.
 - Eigenes, optionales zweiteiliges 3D-Gehäuse als STL-Vorschlag ergänzt; Passform bisher nur mit den Platinen des Projektentwicklers erprobt.
 - Hinweise auf alternative ESP32-C3-Super-Mini-Gehäuse und den Abgleich mit der eigenen Platinenrevision ergänzt.
 - Setup-Modus über persistenten Boot-Zähler: Aktivierung ab drei Neustarts vor Ablauf von jeweils 10 Sekunden Uptime; Rücksetzung des Zählers erst nach 10 Sekunden.

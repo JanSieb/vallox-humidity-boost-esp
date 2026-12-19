@@ -29,7 +29,12 @@
 #include <ArduinoWebsockets.h>
 #include <math.h>
 #include <time.h>
+#include <string.h>
 #include "esp_system.h"
+#include "esp_ota_ops.h"
+#include "esp_partition.h"
+#include "mbedtls/sha256.h"
+#include <NetworkClientSecure.h>
 using namespace websockets;
 
 
@@ -47,6 +52,63 @@ const int SETUP_BOOT_THRESHOLD = 3;
 const byte DNS_PORT = 53;
 
 const char* MDNS_HOSTNAME = "vallox-boost";
+
+const char* FIRMWARE_VERSION = "1.1.4";
+const char* FIRMWARE_BUILD_ID = __DATE__ " " __TIME__;
+const char* OTA_MANIFEST_URL = "https://raw.githubusercontent.com/JanSieb/vallox-humidity-boost-esp/feature/ota-rollback-validation/ota/latest.json";
+
+// Trust anchors for the GitHub endpoints used by OTA:
+// github.com: Sectigo Public Server Authentication Root E46
+// raw.githubusercontent.com and release-assets.githubusercontent.com:
+// ISRG Root X1 (Let's Encrypt).
+static const char OTA_ROOT_CA_CERTS[] PROGMEM = R"OTA_CERT(
+-----BEGIN CERTIFICATE-----
+MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAw
+TzELMAkGA1UEBhMCVVMxKTAnBgNVBAoTIEludGVybmV0IFNlY3VyaXR5IFJlc2Vh
+cmNoIEdyb3VwMRUwEwYDVQQDEwxJU1JHIFJvb3QgWDEwHhcNMTUwNjA0MTEwNDM4
+WhcNMzUwNjA0MTEwNDM4WjBPMQswCQYDVQQGEwJVUzEpMCcGA1UEChMgSW50ZXJu
+ZXQgU2VjdXJpdHkgUmVzZWFyY2ggR3JvdXAxFTATBgNVBAMTDElTUkcgUm9vdCBY
+MTCCAiIwDQYJKoZIhvcNAQEBBQADggIPADCCAgoCggIBAK3oJHP0FDfzm54rVygc
+h77ct984kIxuPOZXoHj3dcKi/vVqbvYATyjb3miGbESTtrFj/RQSa78f0uoxmyF+
+0TM8ukj13Xnfs7j/EvEhmkvBioZxaUpmZmyPfjxwv60pIgbz5MDmgK7iS4+3mX6U
+A5/TR5d8mUgjU+g4rk8Kb4Mu0UlXjIB0ttov0DiNewNwIRt18jA8+o+u3dpjq+sW
+T8KOEUt+zwvo/7V3LvSye0rgTBIlDHCNAymg4VMk7BPZ7hm/ELNKjD+Jo2FR3qyH
+B5T0Y3HsLuJvW5iB4YlcNHlsdu87kGJ55tukmi8mxdAQ4Q7e2RCOFvu396j3x+UC
+B5iPNgiV5+I3lg02dZ77DnKxHZu8A/lJBdiB3QW0KtZB6awBdpUKD9jf1b0SHzUv
+KBds0pjBqAlkd25HN7rOrFleaJ1/ctaJxQZBKT5ZPt0m9STJEadao0xAH0ahmbWn
+OlFuhjuefXKnEgV4We0+UXgVCwOPjdAvBbI+e0ocS3MFEvzG6uBQE3xDk3SzynTn
+jh8BCNAw1FtxNrQHusEwMFxIt4I7mKZ9YIqioymCzLq9gwQbooMDQaHWBfEbwrbw
+qHyGO0aoSCqI3Haadr8faqU9GY/rOPNk3sgrDQoo//fb4hVC1CLQJ13hef4Y53CI
+rU7m2Ys6xt0nUW7/vGT1M0NPAgMBAAGjQjBAMA4GA1UdDwEB/wQEAwIBBjAPBgNV
+HRMBAf8EBTADAQH/MB0GA1UdDgQWBBR5tFnme7bl5AFzgAiIyBpY9umbbjANBgkq
+hkiG9w0BAQsFAAOCAgEAVR9YqbyyqFDQDLHYGmkgJykIrGF1XIpu+ILlaS/V9lZL
+ubhzEFnTIZd+50xx+7LSYK05qAvqFyFWhfFQDlnrzuBZ6brJFe+GnY+EgPbk6ZGQ
+3BebYhtF8GaV0nxvwuo77x/Py9auJ/GpsMiu/X1+mvoiBOv/2X/qkSsisRcOj/KK
+NFtY2PwByVS5uCbMiogziUwthDyC3+6WVwW6LLv3xLfHTjuCvjHIInNzktHCgKQ5
+ORAzI4JMPJ+GslWYHb4phowim57iaztXOoJwTdwJx4nLCgdNbOhdjsnvzqvHu7Ur
+TkXWStAmzOVyyghqpZXjFaH3pO3JLF+l+/+sKAIuvtd7u+Nxe5AW0wdeRlN8NwdC
+jNPElpzVmbUq4JUagEiuTDkHzsxHpFKVK7q4+63SM1N95R1NbdWhscdCb+ZAJzVc
+oyi3B43njTOQ5yOf+1CceWxG1bQVs5ZufpsMljq4Ui0/1lvh+wjChP4kqKOJ2qxq
+4RgqsahDYVvTH9w7jXbyLeiNdd8XM2w9U/t7y0Ff/9yi0GE44Za4rF2LN9d11TPA
+mRGunUHBcnWEvgJBQl9nJEiU0Zsnvgc/ubhPgXRR4Xq37Z0j4r7g1SgEEzwxA57d
+emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
+-----END CERTIFICATE-----
+-----BEGIN CERTIFICATE-----
+MIICOjCCAcGgAwIBAgIQQvLM2htpN0RfFf51KBC49DAKBggqhkjOPQQDAzBfMQsw
+CQYDVQQGEwJHQjEYMBYGA1UEChMPU2VjdGlnbyBMaW1pdGVkMTYwNAYDVQQDEy1T
+ZWN0aWdvIFB1YmxpYyBTZXJ2ZXIgQXV0aGVudGljYXRpb24gUm9vdCBFNDYwHhcN
+MjEwMzIyMDAwMDAwWhcNNDYwMzIxMjM1OTU5WjBfMQswCQYDVQQGEwJHQjEYMBYG
+A1UEChMPU2VjdGlnbyBMaW1pdGVkMTYwNAYDVQQDEy1TZWN0aWdvIFB1YmxpYyBT
+ZXJ2ZXIgQXV0aGVudGljYXRpb24gUm9vdCBFNDYwdjAQBgcqhkjOPQIBBgUrgQQA
+IgNiAAR2+pmpbiDt+dd34wc7qNs9Xzjoq1WmVk/WSOrsfy2qw7LFeeyZYX8QeccC
+WvkEN/U0NSt3zn8gj1KjAIns1aeibVvjS5KToID1AZTc8GgHHs3u/iVStSBDHBv+
+6xnOQ6OjQjBAMB0GA1UdDgQWBBTRItpMWfFLXyY4qp3W7usNw/upYTAOBgNVHQ8B
+Af8EBAMCAYYwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAwNnADBkAjAn7qRa
+qCG76UeXlImldCBteU/IvZNeWBj7LRoAasm4PdCkT0RHlAFWovgzJQxC36oCMB3q
+4S6ILuH5px0CMk7yn2xVdOOurvulGu7t0vzCAxHrRVxgED1cf5kDW21USAGKcw==
+-----END CERTIFICATE-----
+)OTA_CERT";
+const unsigned long OTA_CHECK_INTERVAL_MS = 24UL * 60UL * 60UL * 1000UL;
 
 const unsigned long WIFI_TIMEOUT_MS = 5000;
 const unsigned long WIFI_RETRY_RESET_DELAY_MS = 500;
@@ -174,6 +236,13 @@ enum ValloxProfile {
 ValloxProfile currentValloxProfile =
     VALLOX_PROFILE_UNKNOWN;
 
+// Rohwerte der letzten Vallox-Profilantwort für OTA-Diagnose.
+uint16_t valloxRawState = 0xFFFF;
+uint16_t valloxRawBoostTimer = 0xFFFF;
+uint16_t valloxRawFireplaceTimer = 0xFFFF;
+uint16_t valloxRawExtraTimer = 0xFFFF;
+bool valloxProfileDataReceived = false;
+
 ValloxProfile previousValloxProfile =
     VALLOX_PROFILE_UNKNOWN;
 
@@ -186,6 +255,80 @@ bool valloxHumidityResponseReceived = false;
 float currentHumidity = NAN;
 
 unsigned long lastHumidityMeasurement = 0;
+
+// OTA-Kandidatenfirmware muss innerhalb des Zeitlimits beweisen,
+// dass WLAN und eine echte Vallox-Feuchtemessung funktionieren.
+bool otaHealthCheckActive = false;
+bool otaWifiHealthy = false;
+bool otaValloxHealthy = false;
+unsigned long otaHealthCheckStartedAt = 0;
+const unsigned long OTA_HEALTH_TIMEOUT_MS = 120000UL;
+
+// Benutzerhinweise überleben den Firmware-Rollback durch Speicherung in NVS.
+bool otaRollbackNoticePending = false;
+String otaRollbackCandidateVersion = "";
+bool otaSuccessNoticeActive = false;
+unsigned long otaSuccessNoticeUntil = 0;
+
+void loadOtaRollbackNotice()
+{
+    Preferences prefs;
+    if (!prefs.begin("otanotice", true)) return;
+    otaRollbackNoticePending = prefs.getBool("rollback", false);
+    otaRollbackCandidateVersion = prefs.getString("candidate", "");
+    prefs.end();
+}
+
+void saveOtaRollbackNotice()
+{
+    Preferences prefs;
+    if (!prefs.begin("otanotice", false)) return;
+    prefs.putBool("rollback", true);
+    prefs.putString("candidate", FIRMWARE_VERSION);
+    prefs.end();
+}
+
+void clearOtaRollbackNotice()
+{
+    Preferences prefs;
+    if (prefs.begin("otanotice", false)) {
+        prefs.remove("rollback");
+        prefs.remove("candidate");
+        prefs.end();
+    }
+    otaRollbackNoticePending = false;
+    otaRollbackCandidateVersion = "";
+}
+
+// NUR für den gezielten Rollback-Test auf dem Feature-Branch aktivieren.
+// Die Kandidatenfirmware wird absichtlich nicht bestätigt und muss zurückrollen.
+const bool OTA_TEST_FORCE_ROLLBACK = false;
+
+// Arduino-Core 3.3.7 bestätigt OTA-Images standardmäßig bereits in initArduino(),
+// also noch vor setup(). Diese starke Implementierung überschreibt den Weak-Hook
+// des Cores und verschiebt die Entscheidung in unseren eigenen Health-Check.
+extern "C" bool verifyRollbackLater()
+{
+    return true;
+}
+
+const char* otaImageStateName(esp_ota_img_states_t state);
+
+bool otaUpdateAvailable = false;
+bool otaCheckDone = false;
+bool otaUpdateRunning = false;
+unsigned long lastOtaCheckAt = 0;
+String otaAvailableVersion = "";
+String otaFirmwareUrl = "";
+String otaFirmwareSha256 = "";
+String otaReleaseNotesUrl = "";
+String otaCheckError = "";
+String otaSkippedVersion = "";
+uint64_t otaSnoozedUntilEpoch = 0;
+const unsigned long OTA_SNOOZE_SECONDS = 24UL * 60UL * 60UL;
+
+uint64_t firmwareInstalledEpoch = 0;
+String firmwareInstalledBuildId = "";
 
 bool systemTimeValid = false;
 
@@ -316,6 +459,72 @@ bool getCurrentSystemEpoch(uint64_t& epoch)
 
     epoch = (uint64_t)timestamp;
     return true;
+}
+
+
+void loadFirmwareInstallInfo()
+{
+    Preferences prefs;
+    prefs.begin("fwinfo", true);
+    firmwareInstalledEpoch = prefs.getULong64("installedAt", 0);
+    firmwareInstalledBuildId = prefs.getString("buildId", "");
+    prefs.end();
+}
+
+
+bool recordFirmwareInstallIfBuildChanged()
+{
+    // Eine OTA-Kandidatenfirmware darf ihren Installationszeitpunkt
+    // erst nach bestandenem Health-Check dauerhaft übernehmen.
+    if (otaHealthCheckActive) {
+        return false;
+    }
+
+    uint64_t currentEpoch = 0;
+    if (!getCurrentSystemEpoch(currentEpoch)) {
+        return false;
+    }
+
+    if (firmwareInstalledEpoch != 0 &&
+        firmwareInstalledBuildId == FIRMWARE_BUILD_ID) {
+        return true;
+    }
+
+    Preferences prefs;
+    if (!prefs.begin("fwinfo", false)) {
+        return false;
+    }
+
+    prefs.putULong64("installedAt", currentEpoch);
+    prefs.putString("buildId", FIRMWARE_BUILD_ID);
+    prefs.end();
+
+    firmwareInstalledEpoch = currentEpoch;
+    firmwareInstalledBuildId = FIRMWARE_BUILD_ID;
+
+    Serial.print("Firmware-Installationszeit gespeichert: ");
+    Serial.println(getFirmwareInstalledAtString());
+
+    return true;
+}
+
+
+String getFirmwareInstalledAtString()
+{
+    if (firmwareInstalledEpoch == 0) {
+        return "Unbekannt";
+    }
+
+    time_t timestamp = (time_t)firmwareInstalledEpoch;
+    struct tm timeinfo;
+
+    if (!localtime_r(&timestamp, &timeinfo)) {
+        return "Unbekannt";
+    }
+
+    char buffer[32];
+    strftime(buffer, sizeof(buffer), "%H:%M %d.%m.%Y", &timeinfo);
+    return String(buffer);
 }
 
 
@@ -1079,6 +1288,9 @@ void onValloxHumidityMessage(WebsocketsMessage message)
         ((uint16_t)data[STATE_BYTE_OFFSET] << 8) |
         data[STATE_BYTE_OFFSET + 1];
 
+    valloxRawState = state;
+    valloxProfileDataReceived = true;
+
     uint16_t boostTimer =
         ((uint16_t)data[BOOST_TIMER_BYTE_OFFSET] << 8) |
         data[BOOST_TIMER_BYTE_OFFSET + 1];
@@ -1090,6 +1302,10 @@ void onValloxHumidityMessage(WebsocketsMessage message)
     uint16_t extraTimer =
         ((uint16_t)data[EXTRA_TIMER_BYTE_OFFSET] << 8) |
         data[EXTRA_TIMER_BYTE_OFFSET + 1];
+
+    valloxRawBoostTimer = boostTimer;
+    valloxRawFireplaceTimer = fireplaceTimer;
+    valloxRawExtraTimer = extraTimer;
 
     // Die Vallox-API behandelt zeitgesteuerte Profile
     // in dieser Priorität: EXTRA, FIREPLACE, BOOST.
@@ -1199,6 +1415,11 @@ bool readValloxHumidity()
         Serial.println("Keine Vallox-Feuchteantwort erhalten.");
 
         return false;
+    }
+
+    if (otaHealthCheckActive) {
+        otaValloxHealthy = true;
+        Serial.println("OTA-Prüfung: Vallox-Feuchteantwort erfolgreich.");
     }
 
     valloxWebsocket.close();
@@ -2191,6 +2412,7 @@ String pageHeader(const String& title, bool wide = false)
     html += "cursor:pointer;}";
 
     html += ".secondary{background:#666;}";
+    html += "button:disabled{background:#aaa;color:#eee;cursor:wait;opacity:1;}";
 
     html += ".success{color:#176b2c;}";
 
@@ -3173,7 +3395,15 @@ void handleStatus()
 
     String json = "{";
 
-    json += "\"humidity\":";
+    json += "\"firmwareVersion\":\"";
+    json += FIRMWARE_VERSION;
+    json += "\"";
+
+    json += ",\"firmwareInstalledAt\":\"";
+    json += getFirmwareInstalledAtString();
+    json += "\"";
+
+    json += ",\"humidity\":";
     if (isnan(currentHumidity)) {
         json += "null";
     } else {
@@ -3523,6 +3753,704 @@ void handleGraph()
 
 
 // ============================================================
+// OTA-Update-Infrastruktur
+// ============================================================
+
+bool hasSupportedManifestVersion(const String& json)
+{
+    const String marker = "\"manifest_version\"";
+    int position = json.indexOf(marker);
+    if (position < 0) return false;
+
+    position = json.indexOf(':', position + marker.length());
+    if (position < 0) return false;
+    position++;
+
+    while (position < (int)json.length() &&
+           (json[position] == ' ' || json[position] == '\n' ||
+            json[position] == '\r' || json[position] == '\t')) {
+        position++;
+    }
+
+    if (position >= (int)json.length() || json[position] != '1') return false;
+    position++;
+
+    while (position < (int)json.length() &&
+           (json[position] == ' ' || json[position] == '\n' ||
+            json[position] == '\r' || json[position] == '\t')) {
+        position++;
+    }
+
+    return position < (int)json.length() &&
+           (json[position] == ',' || json[position] == '}');
+}
+
+
+bool extractJsonString(const String& json, const char* key, String& value)
+{
+    String marker = String("\"") + key + "\"";
+    int position = json.indexOf(marker);
+    if (position < 0) return false;
+
+    position = json.indexOf(':', position + marker.length());
+    if (position < 0) return false;
+    position++;
+
+    while (position < (int)json.length() &&
+           (json[position] == ' ' || json[position] == '\n' ||
+            json[position] == '\r' || json[position] == '\t')) {
+        position++;
+    }
+
+    if (position >= (int)json.length() || json[position] != '\"') return false;
+    position++;
+    int end = json.indexOf('\"', position);
+    if (end < 0) return false;
+
+    value = json.substring(position, end);
+    return value.indexOf('\\') < 0;
+}
+
+
+bool parseFirmwareVersion(const String& version, unsigned long& major,
+                          unsigned long& minor, unsigned long& patch)
+{
+    char trailing = 0;
+    return sscanf(version.c_str(), "%lu.%lu.%lu%c",
+                  &major, &minor, &patch, &trailing) == 3;
+}
+
+
+bool isVersionNewer(const String& candidate, const String& current)
+{
+    unsigned long cMajor, cMinor, cPatch;
+    unsigned long lMajor, lMinor, lPatch;
+
+    if (!parseFirmwareVersion(candidate, cMajor, cMinor, cPatch) ||
+        !parseFirmwareVersion(current, lMajor, lMinor, lPatch)) {
+        return false;
+    }
+
+    if (cMajor != lMajor) return cMajor > lMajor;
+    if (cMinor != lMinor) return cMinor > lMinor;
+    return cPatch > lPatch;
+}
+
+
+void loadOtaSkippedVersion()
+{
+    Preferences prefs;
+    prefs.begin("ota", true);
+    otaSkippedVersion = prefs.getString("skipped", "");
+    prefs.end();
+}
+
+
+void loadOtaSnooze()
+{
+    Preferences prefs;
+    prefs.begin("ota", true);
+    otaSnoozedUntilEpoch = prefs.getULong64("snoozeUntil", 0);
+    prefs.end();
+}
+
+
+bool isOtaSnoozed()
+{
+    uint64_t nowEpoch = 0;
+    return otaSnoozedUntilEpoch != 0 &&
+           getCurrentSystemEpoch(nowEpoch) &&
+           nowEpoch < otaSnoozedUntilEpoch;
+}
+
+
+bool saveCurrentFirmwareAsRollbackTarget()
+{
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    if (running == nullptr) return false;
+
+    esp_ota_img_states_t state;
+    if (esp_ota_get_state_partition(running, &state) != ESP_OK ||
+        (state != ESP_OTA_IMG_VALID && state != ESP_OTA_IMG_UNDEFINED)) {
+        otaCheckError = "Update gesperrt: Der laufende Firmware-Slot ist nicht bootfähig bestätigt.";
+        return false;
+    }
+
+    uint8_t runningHash[32];
+    if (esp_partition_get_sha256(running, runningHash) != ESP_OK) {
+        otaCheckError = "Firmware-Prüfsumme für Rollback konnte nicht ermittelt werden.";
+        return false;
+    }
+
+    Preferences prefs;
+    if (!prefs.begin("ota", false)) {
+        otaCheckError = "Rollback-Information konnte nicht gespeichert werden.";
+        return false;
+    }
+    prefs.putUInt("rollbackAddr", running->address);
+    prefs.putString("rollbackFrom", FIRMWARE_VERSION);
+    prefs.putBytes("rollbackHash", runningHash, sizeof(runningHash));
+    prefs.end();
+    return true;
+}
+
+
+bool getSafeRollbackTarget(const esp_partition_t** targetOut, String& targetVersion,
+                           String& reason)
+{
+    *targetOut = nullptr;
+    targetVersion = "";
+
+    Preferences prefs;
+    prefs.begin("ota", true);
+    uint32_t targetAddress = prefs.getUInt("rollbackAddr", 0);
+    targetVersion = prefs.getString("rollbackFrom", "");
+    uint8_t expectedHash[32];
+    bool hasExpectedHash = prefs.getBytesLength("rollbackHash") == sizeof(expectedHash) &&
+                           prefs.getBytes("rollbackHash", expectedHash, sizeof(expectedHash)) == sizeof(expectedHash);
+    prefs.end();
+
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    if (targetAddress == 0 || running == nullptr || targetAddress == running->address) {
+        reason = "Kein vorheriger Firmware-Slot hinterlegt.";
+        return false;
+    }
+
+    const esp_partition_t* candidates[] = {
+        esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, nullptr),
+        esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_1, nullptr)
+    };
+
+    const esp_partition_t* target = nullptr;
+    for (size_t i = 0; i < 2; i++) {
+        if (candidates[i] != nullptr && candidates[i]->address == targetAddress) {
+            target = candidates[i];
+            break;
+        }
+    }
+
+    if (target == nullptr) {
+        reason = "Der gespeicherte Rollback-Slot existiert nicht mehr.";
+        return false;
+    }
+
+    if (!hasExpectedHash) {
+        reason = "Keine gültige Prüfsumme für den früheren Slot gespeichert.";
+        return false;
+    }
+
+    esp_ota_img_states_t state;
+    if (esp_ota_get_state_partition(target, &state) != ESP_OK ||
+        (state != ESP_OTA_IMG_VALID && state != ESP_OTA_IMG_UNDEFINED)) {
+        reason = "Der frühere Slot ist nicht bootfähig.";
+        return false;
+    }
+
+    uint8_t actualHash[32];
+    if (esp_partition_get_sha256(target, actualHash) != ESP_OK ||
+        memcmp(expectedHash, actualHash, sizeof(actualHash)) != 0) {
+        reason = "Rollback gesperrt: Der Slot-Inhalt entspricht nicht mehr der bestätigten Firmware.";
+        return false;
+    }
+
+    if (targetVersion.isEmpty() ||
+        !isVersionNewer(String(FIRMWARE_VERSION), targetVersion)) {
+        reason = "Rollback gesperrt: Zielversion ist nicht älter als die laufende Version.";
+        return false;
+    }
+
+    *targetOut = target;
+    reason = "";
+    return true;
+}
+
+
+void checkOtaManifest()
+{
+    if (WiFi.status() != WL_CONNECTED || otaUpdateRunning || otaHealthCheckActive) return;
+
+    struct tm currentTime;
+    if (!getSystemTime(currentTime)) {
+        // TLS-Zertifikate können erst nach erfolgreicher NTP-Synchronisierung
+        // zuverlässig geprüft werden. Der nächste Loop versucht es erneut.
+        return;
+    }
+
+    otaUpdateAvailable = false;
+    otaAvailableVersion = "";
+    otaFirmwareUrl = "";
+    otaFirmwareSha256 = "";
+    otaReleaseNotesUrl = "";
+    otaCheckError = "";
+
+    // Cache-Busting: Jede Prüfung muss das aktuelle Manifest laden.
+    uint64_t manifestEpoch = 0;
+    getCurrentSystemEpoch(manifestEpoch);
+    String manifestUrl = String(OTA_MANIFEST_URL) + "?t=" + String((uint32_t)manifestEpoch);
+
+    NetworkClientSecure secureClient;
+    secureClient.setCACert(OTA_ROOT_CA_CERTS);
+    HTTPClient http;
+
+    if (!http.begin(secureClient, manifestUrl)) {
+        otaCheckError = "Manifest-Verbindung konnte nicht gestartet werden.";
+        lastOtaCheckAt = millis();
+        otaCheckDone = true;
+        return;
+    }
+
+    http.setConnectTimeout(5000);
+    http.setTimeout(5000);
+    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+
+    int code = http.GET();
+    if (code != HTTP_CODE_OK) {
+        // Noch kein Release-Manifest veröffentlicht: kein Update anbieten,
+        // aber auch keinen dauerhaften Fehler in der Oberfläche anzeigen.
+        if (code != HTTP_CODE_NOT_FOUND) {
+            otaCheckError = "Manifest nicht erreichbar (HTTP " + String(code) + ").";
+        }
+        http.end();
+        lastOtaCheckAt = millis();
+        otaCheckDone = true;
+        return;
+    }
+
+    String manifest = http.getString();
+    http.end();
+
+    String channel, board;
+    bool valid =
+        hasSupportedManifestVersion(manifest) &&
+        extractJsonString(manifest, "version", otaAvailableVersion) &&
+        extractJsonString(manifest, "channel", channel) &&
+        extractJsonString(manifest, "board", board) &&
+        extractJsonString(manifest, "firmware_url", otaFirmwareUrl) &&
+        extractJsonString(manifest, "sha256", otaFirmwareSha256) &&
+        extractJsonString(manifest, "release_notes_url", otaReleaseNotesUrl);
+
+    unsigned long vMajor, vMinor, vPatch;
+    if (!valid || channel != "stable" || board != "esp32c3" ||
+        !parseFirmwareVersion(otaAvailableVersion, vMajor, vMinor, vPatch) ||
+        !otaFirmwareUrl.startsWith("https://github.com/JanSieb/vallox-humidity-boost-esp/releases/download/") ||
+        otaFirmwareSha256.length() != 64 ||
+        !otaReleaseNotesUrl.startsWith("https://github.com/JanSieb/vallox-humidity-boost-esp/releases/tag/")) {
+        otaCheckError = "Manifest ungültig oder nicht für ESP32-C3/stable bestimmt.";
+        otaAvailableVersion = "";
+        otaFirmwareUrl = "";
+        otaFirmwareSha256 = "";
+        otaReleaseNotesUrl = "";
+    } else {
+        for (size_t i = 0; i < otaFirmwareSha256.length(); i++) {
+            char ch = otaFirmwareSha256[i];
+            if (!isxdigit((unsigned char)ch)) valid = false;
+        }
+        if (!valid) {
+            otaCheckError = "SHA-256 im Manifest ist ungültig.";
+            otaAvailableVersion = "";
+        } else {
+            loadOtaSkippedVersion();
+            otaUpdateAvailable =
+                isVersionNewer(otaAvailableVersion, FIRMWARE_VERSION) &&
+                otaAvailableVersion != otaSkippedVersion;
+        }
+    }
+
+    lastOtaCheckAt = millis();
+    otaCheckDone = true;
+
+    Serial.print("OTA-Prüfung abgeschlossen. Installiert: ");
+    Serial.print(FIRMWARE_VERSION);
+    Serial.print(" / angeboten: ");
+    Serial.println(otaAvailableVersion.length() ? otaAvailableVersion : "kein gültiges Update");
+}
+
+
+String otaStatusJson()
+{
+    String json = "{\"currentVersion\":\"" + String(FIRMWARE_VERSION) + "\",\"available\":";
+    json += otaUpdateAvailable ? "true" : "false";
+    json += ",\"version\":\"" + otaAvailableVersion + "\"";
+    json += ",\"error\":\"" + htmlEscape(otaCheckError) + "\"";
+    json += ",\"checking\":";
+    json += otaCheckDone ? "false" : "true";
+    json += ",\"installedAt\":\"" + getFirmwareInstalledAtString() + "\"";
+    json += ",\"releaseNotesUrl\":\"" + otaReleaseNotesUrl + "\"";
+    json += ",\"deferred\":";
+    json += isOtaSnoozed() ? "true" : "false";
+    json += ",\"skippedVersion\":\"" + otaSkippedVersion + "\"";
+    json += ",\"healthCheckActive\":";
+    json += otaHealthCheckActive ? "true" : "false";
+    String notice = "none";
+    if (otaHealthCheckActive) notice = "verifying";
+    else if (otaRollbackNoticePending) notice = "rollback";
+    else if (otaSuccessNoticeActive && (long)(otaSuccessNoticeUntil - millis()) > 0) notice = "success";
+    else otaSuccessNoticeActive = false;
+    json += ",\"notice\":\"" + notice + "\"";
+    json += ",\"noticeCandidate\":\"" + otaRollbackCandidateVersion + "\"";
+    const esp_partition_t* rollbackTarget = nullptr;
+    String rollbackVersion, rollbackReason;
+    bool rollbackAvailable = getSafeRollbackTarget(&rollbackTarget, rollbackVersion, rollbackReason);
+    json += ",\"rollbackAvailable\":";
+    json += rollbackAvailable ? "true" : "false";
+    json += ",\"rollbackVersion\":\"" + rollbackVersion + "\"";
+    json += ",\"rollbackReason\":\"" + htmlEscape(rollbackReason) + "\"";
+    json += "}";
+    return json;
+}
+
+
+void handleOtaStatus()
+{
+    server.send(200, "application/json", otaStatusJson());
+}
+
+
+void handleOtaNoticeAck()
+{
+    clearOtaRollbackNotice();
+    server.send(200, "text/plain", "Hinweis bestätigt.");
+}
+
+
+void handleOtaCheck()
+{
+    struct tm currentTime;
+    if (!getSystemTime(currentTime)) {
+        server.send(503, "text/plain", "Warte auf die NTP-Zeitsynchronisierung.");
+        return;
+    }
+
+    if (boostState != BOOST_NORMAL || otaUpdateRunning || otaHealthCheckActive) {
+        server.send(409, "application/json", "{\"error\":\"Update-Prüfung derzeit nicht möglich.\"}");
+        return;
+    }
+    checkOtaManifest();
+    server.send(200, "application/json", otaStatusJson());
+}
+
+
+void handleOtaSkip()
+{
+    if (!otaUpdateAvailable || otaAvailableVersion.isEmpty()) {
+        server.send(409, "text/plain", "Kein Update zum Überspringen vorhanden.");
+        return;
+    }
+
+    Preferences prefs;
+    prefs.begin("ota", false);
+    prefs.putString("skipped", otaAvailableVersion);
+    prefs.end();
+
+    otaSkippedVersion = otaAvailableVersion;
+    otaUpdateAvailable = false;
+    server.send(200, "application/json", otaStatusJson());
+}
+
+
+bool installOtaFirmware()
+{
+    if (!otaUpdateAvailable || otaFirmwareUrl.isEmpty() ||
+        boostState != BOOST_NORMAL || otaHealthCheckActive ||
+        WiFi.status() != WL_CONNECTED) {
+        otaCheckError = "Update ist derzeit nicht möglich (WLAN/BOOST-Status).";
+        return false;
+    }
+
+    // Vor dem Update den tatsächlichen Vallox-Zustand prüfen.
+    valloxRawState = 0xFFFF;
+    valloxRawBoostTimer = 0xFFFF;
+    valloxRawFireplaceTimer = 0xFFFF;
+    valloxRawExtraTimer = 0xFFFF;
+    valloxProfileDataReceived = false;
+
+    bool valloxReadOk = readValloxHumidity();
+
+    Serial.println();
+    Serial.println("=== OTA Vallox-Diagnose ===");
+    Serial.print("Abfrage erfolgreich: ");
+    Serial.println(valloxReadOk ? "JA" : "NEIN");
+    Serial.print("Profil-Daten empfangen: ");
+    Serial.println(valloxProfileDataReceived ? "JA" : "NEIN");
+    Serial.print("Rohstatus: ");
+    if (valloxRawState == 0xFFFF) Serial.println("NICHT VERFUEGBAR");
+    else Serial.println(valloxRawState);
+    Serial.print("BOOST-Timer: ");
+    if (valloxRawBoostTimer == 0xFFFF) Serial.println("NICHT VERFUEGBAR");
+    else Serial.println(valloxRawBoostTimer);
+    Serial.print("FIREPLACE-Timer: ");
+    if (valloxRawFireplaceTimer == 0xFFFF) Serial.println("NICHT VERFUEGBAR");
+    else Serial.println(valloxRawFireplaceTimer);
+    Serial.print("EXTRA-Timer: ");
+    if (valloxRawExtraTimer == 0xFFFF) Serial.println("NICHT VERFUEGBAR");
+    else Serial.println(valloxRawExtraTimer);
+    Serial.print("Erkanntes Profil: ");
+    Serial.println(valloxProfileName(currentValloxProfile));
+    Serial.println("==========================");
+
+    if (!valloxReadOk || currentValloxProfile == VALLOX_PROFILE_UNKNOWN ||
+        currentValloxProfile == VALLOX_PROFILE_BOOST) {
+        otaCheckError = "Update gesperrt: Vallox-Zustand nicht sicher NORMAL.";
+        return false;
+    }
+
+    const esp_partition_t* updatePartition =
+        esp_ota_get_next_update_partition(nullptr);
+    if (updatePartition == nullptr) {
+        otaCheckError = "Keine OTA-Update-Partition gefunden.";
+        return false;
+    }
+
+    NetworkClientSecure secureClient;
+    secureClient.setCACert(OTA_ROOT_CA_CERTS);
+    HTTPClient http;
+
+    if (!http.begin(secureClient, otaFirmwareUrl)) {
+        otaCheckError = "Firmware-Download konnte nicht gestartet werden.";
+        return false;
+    }
+
+    http.setConnectTimeout(10000);
+    http.setTimeout(10000);
+    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+
+    int code = http.GET();
+    int imageSize = http.getSize();
+
+    Serial.println("=== OTA-Download-Diagnose ===");
+    Serial.print("Firmware-URL: ");
+    Serial.println(otaFirmwareUrl);
+    Serial.print("HTTP-Status: ");
+    Serial.println(code);
+    Serial.print("Content-Length: ");
+    Serial.println(imageSize);
+    Serial.print("OTA-Partition: ");
+    Serial.println(updatePartition->size);
+
+    if (code != HTTP_CODE_OK || imageSize <= 0 ||
+        (size_t)imageSize > updatePartition->size) {
+        otaCheckError = "Firmware-Download ungültig oder zu groß (HTTP " + String(code) + ", Länge " + String(imageSize) + ").";
+        Serial.println(otaCheckError);
+        http.end();
+        return false;
+    }
+
+    esp_ota_handle_t otaHandle = 0;
+    esp_err_t result = esp_ota_begin(updatePartition, (size_t)imageSize, &otaHandle);
+    if (result != ESP_OK) {
+        otaCheckError = "OTA-Partition konnte nicht vorbereitet werden: " + String(esp_err_to_name(result));
+        http.end();
+        return false;
+    }
+
+    NetworkClient* stream = http.getStreamPtr();
+    uint8_t buffer[1024];
+    size_t received = 0;
+    unsigned long lastDataAt = millis();
+    bool writeOk = true;
+
+    mbedtls_sha256_context shaContext;
+    mbedtls_sha256_init(&shaContext);
+    if (mbedtls_sha256_starts(&shaContext, 0) != 0) {
+        mbedtls_sha256_free(&shaContext);
+        esp_ota_abort(otaHandle);
+        http.end();
+        otaCheckError = "SHA-256 konnte nicht initialisiert werden.";
+        return false;
+    }
+
+    while (received < (size_t)imageSize) {
+        size_t availableBytes = stream->available();
+        if (availableBytes == 0) {
+            if (!http.connected() && stream->available() == 0) break;
+            if (millis() - lastDataAt > 15000UL) break;
+            delay(2);
+            continue;
+        }
+
+        size_t chunk = availableBytes;
+        if (chunk > sizeof(buffer)) chunk = sizeof(buffer);
+        if (chunk > (size_t)imageSize - received) chunk = (size_t)imageSize - received;
+
+        int bytesRead = stream->readBytes(buffer, chunk);
+        if (bytesRead <= 0) break;
+
+        if (mbedtls_sha256_update(
+                &shaContext,
+                buffer,
+                (size_t)bytesRead
+            ) != 0) {
+            writeOk = false;
+            break;
+        }
+
+        result = esp_ota_write(otaHandle, buffer, bytesRead);
+        if (result != ESP_OK) {
+            writeOk = false;
+            break;
+        }
+
+        received += (size_t)bytesRead;
+        lastDataAt = millis();
+    }
+
+    http.end();
+
+    uint8_t digest[32];
+    bool hashFinished = mbedtls_sha256_finish(&shaContext, digest) == 0;
+    mbedtls_sha256_free(&shaContext);
+
+    if (!writeOk || received != (size_t)imageSize || !hashFinished) {
+        esp_ota_abort(otaHandle);
+        otaCheckError = "Firmware-Download unvollständig, SHA-256-Fehler oder Flash-Schreibfehler.";
+        Serial.println("=== OTA-Datenfehler ===");
+        Serial.print("Empfangene Bytes: ");
+        Serial.println(received);
+        Serial.print("Erwartete Bytes: ");
+        Serial.println(imageSize);
+        Serial.print("Schreibvorgang OK: ");
+        Serial.println(writeOk ? "ja" : "nein");
+        Serial.print("SHA-Finalisierung OK: ");
+        Serial.println(hashFinished ? "ja" : "nein");
+        Serial.println(otaCheckError);
+        return false;
+    }
+
+    char digestHex[65];
+    for (int i = 0; i < 32; i++) sprintf(&digestHex[i * 2], "%02x", digest[i]);
+    digestHex[64] = '\0';
+
+    String expectedHash = otaFirmwareSha256;
+    expectedHash.toLowerCase();
+
+    Serial.println("=== OTA-SHA256-Diagnose ===");
+    Serial.print("Empfangene Bytes: ");
+    Serial.println(received);
+    Serial.print("Content-Length: ");
+    Serial.println(imageSize);
+    Serial.print("SHA-256 erwartet: ");
+    Serial.println(expectedHash);
+    Serial.print("SHA-256 berechnet: ");
+    Serial.println(digestHex);
+
+    if (expectedHash != String(digestHex)) {
+        esp_ota_abort(otaHandle);
+        otaCheckError = "SHA-256 stimmt nicht überein. Firmware wird nicht aktiviert.";
+        Serial.println(otaCheckError);
+        return false;
+    }
+
+    result = esp_ota_end(otaHandle);
+    if (result != ESP_OK) {
+        otaCheckError = "Firmware-Image ungültig: " + String(esp_err_to_name(result));
+        return false;
+    }
+
+    // Vor dem Slot-Wechsel den aktuell laufenden, bestätigten Stand sichern.
+    if (!saveCurrentFirmwareAsRollbackTarget()) {
+        return false;
+    }
+
+    result = esp_ota_set_boot_partition(updatePartition);
+    if (result != ESP_OK) {
+        otaCheckError = "Neuer Firmware-Slot konnte nicht aktiviert werden: " + String(esp_err_to_name(result));
+        return false;
+    }
+
+    esp_ota_img_states_t newImageState = ESP_OTA_IMG_UNDEFINED;
+    esp_err_t stateResult =
+        esp_ota_get_state_partition(updatePartition, &newImageState);
+
+    Serial.println("=== OTA-Aktivierungsdiagnose ===");
+    Serial.print("Neuer Slot: ");
+    Serial.print(updatePartition->label);
+    Serial.print(" @ 0x");
+    Serial.println(updatePartition->address, HEX);
+    Serial.print("Statusabfrage: ");
+    Serial.println(esp_err_to_name(stateResult));
+
+    if (stateResult == ESP_OK) {
+        Serial.print("Status nach esp_ota_set_boot_partition(): ");
+        Serial.print(otaImageStateName(newImageState));
+        Serial.print(" (");
+        Serial.print((int)newImageState);
+        Serial.println(")");
+
+        if (newImageState != ESP_OTA_IMG_NEW) {
+            Serial.println("WARNUNG: Neuer Slot wurde nicht als OTA_IMG_NEW markiert.");
+        }
+    }
+
+    return true;
+}
+
+
+void handleOtaLater()
+{
+    uint64_t nowEpoch = 0;
+    if (!getCurrentSystemEpoch(nowEpoch)) {
+        server.send(503, "text/plain", "Warte auf die NTP-Zeitsynchronisierung.");
+        return;
+    }
+    otaSnoozedUntilEpoch = nowEpoch + OTA_SNOOZE_SECONDS;
+    Preferences prefs;
+    prefs.begin("ota", false);
+    prefs.putULong64("snoozeUntil", otaSnoozedUntilEpoch);
+    prefs.end();
+    server.send(200, "application/json", otaStatusJson());
+}
+
+
+void handleOtaRollback()
+{
+    if (otaUpdateRunning || otaHealthCheckActive || boostState != BOOST_NORMAL) {
+        server.send(409, "text/plain", "Rollback derzeit nicht möglich.");
+        return;
+    }
+
+    const esp_partition_t* target = nullptr;
+    String targetVersion, reason;
+    if (!getSafeRollbackTarget(&target, targetVersion, reason)) {
+        server.send(409, "text/plain", reason);
+        return;
+    }
+
+    esp_err_t result = esp_ota_set_boot_partition(target);
+    if (result != ESP_OK) {
+        server.send(500, "text/plain",
+                    "Rollback-Slot konnte nicht aktiviert werden: " + String(esp_err_to_name(result)));
+        return;
+    }
+
+    server.send(200, "text/plain", "Rollback auf Version " + targetVersion + " wird gestartet.");
+    delay(700);
+    ESP.restart();
+}
+
+
+void handleOtaUpdate()
+{
+    if (otaUpdateRunning) {
+        server.send(409, "text/plain", "Update läuft bereits.");
+        return;
+    }
+
+    otaUpdateRunning = true;
+    otaCheckError = "Firmware wird heruntergeladen und geprüft ...";
+
+    if (!installOtaFirmware()) {
+        otaUpdateRunning = false;
+        server.send(500, "application/json", otaStatusJson());
+        return;
+    }
+
+    server.send(200, "text/plain", "Update erfolgreich geschrieben und geprüft. Neustart ...");
+    delay(700);
+    ESP.restart();
+}
+
+
+// ============================================================
 // Webserver: Hauptseite
 // ============================================================
 
@@ -3602,10 +4530,20 @@ void handleRoot()
 
     html += "<div class='card'>";
     html += "<a class='button secondary' href='/config'>App-Konfiguration</a>";
+    html += "<p class='small'>Version: <strong id='home-firmware-version'>-</strong><br>Installiert am: <strong id='home-firmware-installed-at'>-</strong></p>";
+    html += "<a id='home-update-button' class='button' href='/version' style='display:none; background:#d97706;'>Update verfügbar</a>";
     html += "</div>";
 
+    html += "<div id='ota-notice-overlay' style='display:none; position:fixed; z-index:10000; inset:0; background:rgba(0,0,0,.58); padding:20px; box-sizing:border-box; align-items:center; justify-content:center;'>";
+    html += "<div style='background:#fff; color:#222; border-radius:14px; padding:24px; max-width:440px; width:100%; box-shadow:0 8px 32px rgba(0,0,0,.3);'>";
+    html += "<h2 id='ota-notice-title' style='margin-top:0'></h2>";
+    html += "<p id='ota-notice-message'></p>";
+    html += "<p id='ota-notice-detail' class='small'></p>";
+    html += "<button id='ota-notice-ok' type='button' style='display:none; width:100%' onclick='ackOtaNotice()'>OK</button>";
+    html += "</div></div>";
 
     html += "<script>";
+    html += "let otaNoticeShown='';let otaSuccessHideTimer=null;";
     html += "function refreshStatus(){";
     html += "fetch('/status')";
     html += ".then(r=>r.json())";
@@ -3621,6 +4559,8 @@ void handleRoot()
     html += "document.getElementById('system-time').textContent = d.systemTime || '-';";
     html += "document.getElementById('last-restart').textContent = d.lastRestart || '-';";
     html += "document.getElementById('next-restart').textContent = d.nextPlannedRestart || '-';";
+    html += "document.getElementById('home-firmware-version').textContent=d.firmwareVersion||'-';";
+    html += "document.getElementById('home-firmware-installed-at').textContent=d.firmwareInstalledAt||'Unbekannt';";
     html += "document.getElementById('status-error').style.display='none';";
 
     html += "})";
@@ -3630,6 +4570,14 @@ void handleRoot()
 
     html += "refreshStatus();";
     html += "setInterval(refreshStatus,2000);";
+    html += "function refreshHomeOtaStatus(){fetch('/ota-status').then(r=>r.json()).then(d=>{";
+    html += "document.getElementById('home-update-button').style.display=(d.available&&!d.deferred)?'inline-block':'none';";
+    html += "showOtaNotice(d);";
+    html += "}).catch(()=>{});}";
+    html += "function showOtaNotice(d){const box=document.getElementById('ota-notice-overlay');const title=document.getElementById('ota-notice-title');const msg=document.getElementById('ota-notice-message');const detail=document.getElementById('ota-notice-detail');const ok=document.getElementById('ota-notice-ok');const n=d.notice||'none';if(n==='none'){box.style.display='none';otaNoticeShown='';return;}if(n==='verifying'){box.style.background='transparent';box.style.pointerEvents='none';box.style.alignItems='flex-start';box.style.justifyContent='center';box.style.padding='12px';}else{box.style.background='rgba(0,0,0,.58)';box.style.pointerEvents='auto';box.style.alignItems='center';box.style.justifyContent='center';box.style.padding='20px';}if(n==='verifying'){title.textContent='Update wird überprüft';msg.textContent='Die neue Firmware wurde installiert. WLAN- und Vallox-Verbindung werden jetzt überprüft.';detail.textContent='Die Überprüfung kann bis zu 2 Minuten dauern. Bitte das Gerät nicht ausschalten.';ok.style.display='none';}else if(n==='success'){title.textContent='Update erfolgreich!';msg.textContent='Die neue Firmware wurde erfolgreich installiert und überprüft.';detail.textContent='Diese Meldung verschwindet nach 10 Sekunden automatisch.';ok.style.display='none';if(otaNoticeShown!=='success'&&otaNoticeShown!=='success-dismissed'){otaNoticeShown='success';if(otaSuccessHideTimer)clearTimeout(otaSuccessHideTimer);otaSuccessHideTimer=setTimeout(()=>{box.style.display='none';otaNoticeShown='success-dismissed';},10000);}if(otaNoticeShown==='success-dismissed'){box.style.display='none';return;}}else if(n==='rollback'){title.textContent='Update fehlgeschlagen';msg.textContent='Die neue Firmware konnte nicht erfolgreich verifiziert werden. Das Gerät hat deshalb automatisch die vorherige Firmware wiederhergestellt.';detail.textContent='Fehlgeschlagene Version: '+(d.noticeCandidate||'unbekannt')+' · Aktuelle Version: '+(d.currentVersion||'unbekannt');ok.style.display='block';}box.style.display='flex';otaNoticeShown=n;}";
+    html += "function ackOtaNotice(){fetch('/ota-notice-ack',{method:'POST'}).then(()=>{document.getElementById('ota-notice-overlay').style.display='none';otaNoticeShown='';});}";
+    html += "refreshHomeOtaStatus();";
+    html += "setInterval(refreshHomeOtaStatus,1000);";
     html += "</script>";
 
     html += pageFooter();
@@ -3722,6 +4670,71 @@ void handleValloxHomeTest()
 // ============================================================
 // Webserver: App-Konfiguration
 // ============================================================
+
+void handleVersionManagement()
+{
+    if (setupMode) {
+        server.sendHeader("Location", "/setup");
+        server.send(302, "text/plain", "Weiterleitung");
+        return;
+    }
+
+    String html = pageHeader("Vallox BOOST – Version Management");
+    html += "<div class='card'>";
+    html += "<h1>Version Management</h1>";
+    html += "<h2>Installierte Software</h2>";
+    html += "<p>Version: <strong id='vm-current-version'>-</strong><br>";
+    html += "Installiert am: <strong id='vm-installed-at'>-</strong></p>";
+    html += "<h2>Verfügbare Software</h2>";
+    html += "<p id='vm-available'>Suche nach Updates ...</p>";
+    html += "<p id='vm-error' class='error' style='display:none'></p>";
+    html += "<p><a id='vm-release-notes' class='button secondary' href='#' target='_blank' style='display:none'>Release-Informationen</a></p>";
+    html += "<button id='vm-update' type='button' onclick='vmInstall()' style='display:none'>Update herunterladen und installieren</button>";
+    html += "<div id='vm-update-actions' style='display:none; margin-top:12px;'>";
+    html += "<button type='button' class='secondary' onclick='vmLater()'>Update zurückstellen (24 Stunden)</button> ";
+    html += "<button type='button' class='secondary' onclick='vmSkip()'>Version überspringen</button>";
+    html += "</div>";
+    html += "<p><button id='vm-check-button' type='button' onclick='vmCheck()'>Erneut nach Updates suchen</button></p>";
+    html += "<h2>Wiederherstellung</h2>";
+    html += "<p id='vm-rollback-info'>Prüfe verfügbaren Rückfallstand ...</p>";
+    html += "<button id='vm-rollback' type='button' class='secondary' onclick='vmRollback()' style='display:none'>Rollback auf vorherige Version</button>";
+    html += "<p class='small'>Ein Rollback wird nur angeboten, wenn der andere OTA-Slot nachweislich gültig ist und eine niedrigere Firmware-Version enthält.</p>";
+    html += "<a class='button secondary' href='/config'>Zurück zur App-Konfiguration</a> ";
+    html += "<a class='button secondary' href='/'>Zur Hauptseite</a>";
+    html += "</div>";
+    html += "<div id='ota-notice-overlay' style='display:none; position:fixed; z-index:10000; inset:0; background:rgba(0,0,0,.58); padding:20px; box-sizing:border-box; align-items:center; justify-content:center;'>";
+    html += "<div style='background:#fff; color:#222; border-radius:14px; padding:24px; max-width:440px; width:100%; box-shadow:0 8px 32px rgba(0,0,0,.3);'>";
+    html += "<h2 id='ota-notice-title' style='margin-top:0'></h2><p id='ota-notice-message'></p><p id='ota-notice-detail' class='small'></p>";
+    html += "<button id='ota-notice-ok' type='button' style='display:none; width:100%' onclick='ackOtaNotice()'>OK</button></div></div>";
+    html += "<style>@keyframes vm-spin{to{transform:rotate(360deg)}}.vm-spinner{display:inline-block;width:12px;height:12px;margin-right:8px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-2px;animation:vm-spin .7s linear infinite}</style>";
+    html += "<script>";
+    html += "let otaNoticeShown='';let otaSuccessHideTimer=null;";
+    html += "function vmRefresh(){fetch('/ota-status').then(r=>r.json()).then(d=>{";
+    html += "document.getElementById('vm-current-version').textContent=d.currentVersion||'-';";
+    html += "document.getElementById('vm-installed-at').textContent=d.installedAt||'Unbekannt';";
+    html += "document.getElementById('vm-available').textContent=d.available?(d.deferred?'Version '+d.version+' ist verfügbar, aber zurückgestellt.':'Version '+d.version+' ist verfügbar.'):(d.skippedVersion&&d.skippedVersion===d.version?'Version '+d.skippedVersion+' vom Benutzer übersprungen.':(d.error||'Kein Update verfügbar.'));";
+    html += "document.getElementById('vm-error').style.display=d.error?'block':'none';document.getElementById('vm-error').textContent=d.error||'';";
+    html += "document.getElementById('vm-update').style.display=(d.available&&!d.deferred)?'inline-block':'none';";
+    html += "document.getElementById('vm-update-actions').style.display=(d.available&&!d.deferred)?'block':'none';";
+    html += "document.getElementById('vm-release-notes').style.display=(d.available&&d.releaseNotesUrl)?'inline-block':'none';";
+    html += "if(d.releaseNotesUrl)document.getElementById('vm-release-notes').href=d.releaseNotesUrl;";
+    html += "document.getElementById('vm-rollback-info').textContent=d.rollbackAvailable?'Vorherige gültige Version: '+d.rollbackVersion:'Kein sicherer Rollback verfügbar. '+(d.rollbackReason||'');";
+    html += "document.getElementById('vm-rollback').style.display=d.rollbackAvailable?'inline-block':'none';";
+    html += "showOtaNotice(d);";
+    html += "}).catch(()=>{document.getElementById('vm-available').textContent='Versionsstatus momentan nicht erreichbar.';});}";
+    html += "function showOtaNotice(d){const box=document.getElementById('ota-notice-overlay');const title=document.getElementById('ota-notice-title');const msg=document.getElementById('ota-notice-message');const detail=document.getElementById('ota-notice-detail');const ok=document.getElementById('ota-notice-ok');const n=d.notice||'none';if(n==='none'){box.style.display='none';otaNoticeShown='';return;}if(n==='verifying'){box.style.background='transparent';box.style.pointerEvents='none';box.style.alignItems='flex-start';box.style.justifyContent='center';box.style.padding='12px';}else{box.style.background='rgba(0,0,0,.58)';box.style.pointerEvents='auto';box.style.alignItems='center';box.style.justifyContent='center';box.style.padding='20px';}if(n==='verifying'){title.textContent='Update wird überprüft';msg.textContent='Die neue Firmware wurde installiert. WLAN- und Vallox-Verbindung werden jetzt überprüft.';detail.textContent='Die Überprüfung kann bis zu 2 Minuten dauern. Bitte das Gerät nicht ausschalten.';ok.style.display='none';}else if(n==='success'){title.textContent='Update erfolgreich!';msg.textContent='Die neue Firmware wurde erfolgreich installiert und überprüft.';detail.textContent='Diese Meldung verschwindet nach 10 Sekunden automatisch.';ok.style.display='none';if(otaNoticeShown!=='success'&&otaNoticeShown!=='success-dismissed'){otaNoticeShown='success';if(otaSuccessHideTimer)clearTimeout(otaSuccessHideTimer);otaSuccessHideTimer=setTimeout(()=>{box.style.display='none';otaNoticeShown='success-dismissed';},10000);}if(otaNoticeShown==='success-dismissed'){box.style.display='none';return;}}else if(n==='rollback'){title.textContent='Update fehlgeschlagen';msg.textContent='Die neue Firmware konnte nicht erfolgreich verifiziert werden. Das Gerät hat deshalb automatisch die vorherige Firmware wiederhergestellt.';detail.textContent='Fehlgeschlagene Version: '+(d.noticeCandidate||'unbekannt')+' · Aktuelle Version: '+(d.currentVersion||'unbekannt');ok.style.display='block';}box.style.display='flex';otaNoticeShown=n;}";
+    html += "function ackOtaNotice(){fetch('/ota-notice-ack',{method:'POST'}).then(()=>{document.getElementById('ota-notice-overlay').style.display='none';otaNoticeShown='';});}";
+    html += "async function vmCheck(){const b=document.getElementById('vm-check-button');if(b.disabled)return;b.disabled=true;b.innerHTML='<span class=\\\"vm-spinner\\\"></span>Suche nach Updates ...';document.getElementById('vm-available').textContent='Suche nach Updates ...';requestAnimationFrame(async()=>{try{const r=await fetch('/ota-check',{method:'POST'});if(!r.ok){const t=await r.text();throw new Error(t||('HTTP '+r.status));}await vmRefresh();}catch(e){document.getElementById('vm-available').textContent='Update-Prüfung fehlgeschlagen.';document.getElementById('vm-error').style.display='block';document.getElementById('vm-error').textContent=e.message;}finally{b.disabled=false;b.textContent='Erneut nach Updates suchen';}});}";
+    html += "async function vmInstall(){const b=document.getElementById('vm-update');if(b.disabled||!confirm('Firmware-Update jetzt installieren? Der Controller startet danach neu.'))return;b.disabled=true;b.innerHTML='<span class=\\\"vm-spinner\\\"></span>Update wird geladen und installiert ...';document.getElementById('vm-error').style.display='none';requestAnimationFrame(async()=>{try{const r=await fetch('/ota-update',{method:'POST'});const t=await r.text();if(!r.ok)throw new Error(t||('HTTP '+r.status));b.innerHTML='<span class=\\\"vm-spinner\\\"></span>Update geschrieben – Neustart ...';}catch(e){b.disabled=false;b.textContent='Update herunterladen und installieren';document.getElementById('vm-error').style.display='block';document.getElementById('vm-error').textContent=e.message;}});}";
+    html += "function vmLater(){fetch('/ota-later',{method:'POST'}).then(()=>vmRefresh());}";
+    html += "function vmSkip(){if(confirm('Diese Version wirklich überspringen? Erst eine höhere Version wird wieder angeboten.'))fetch('/ota-skip',{method:'POST'}).then(()=>vmRefresh());}";
+    html += "function vmRollback(){if(confirm('Auf die vorherige gültige Firmware zurückschalten? Der Controller startet neu.'))fetch('/ota-rollback',{method:'POST'}).then(r=>r.text()).then(t=>alert(t));}";
+    html += "vmRefresh();setInterval(vmRefresh,1000);";
+    html += "</script>";
+    html += pageFooter();
+    server.send(200, "text/html; charset=utf-8", html);
+}
+
 
 void handleConfig()
 {
@@ -3835,6 +4848,13 @@ void handleConfig()
 
     html += "</div>";
 
+    html += "<div class='card'>";
+    html += "<h2>Software</h2>";
+    html += "<p><b>Version:</b> " + String(FIRMWARE_VERSION);
+    html += "<br><b>Installiert am:</b> " + getFirmwareInstalledAtString() + "</p>";
+    html += "<a class='button' href='/version'>Version Management</a>";
+    html += "</div>";
+
     html += "<a class='button secondary' href='/'>Zurück zur Hauptseite</a>";
 
     html += pageFooter();
@@ -3902,6 +4922,15 @@ void handleDetails()
 
     html += "</div>";
 
+    html += "<h2>Software</h2>";
+
+    html += "<div class='detail-grid'>";
+
+    html += "<div><span>Version</span><strong id='d-firmware-version'>-</strong></div>";
+    html += "<div><span>Installiert am</span><strong id='d-firmware-installed-at'>-</strong></div>";
+
+    html += "</div>";
+
     html += "<h2>Historie</h2>";
 
     html += "<div class='detail-grid'>";
@@ -3936,6 +4965,8 @@ void handleDetails()
     html += "document.getElementById('d-off-threshold').textContent='+'+d.offThreshold.toFixed(1)+' % rF';";
     html += "document.getElementById('d-interval').textContent=d.intervalSeconds+' s';";
     html += "document.getElementById('d-config-history').textContent=d.configuredHistoryMinutes+' min';";
+    html += "document.getElementById('d-firmware-version').textContent=d.firmwareVersion||'-';";
+    html += "document.getElementById('d-firmware-installed-at').textContent=d.firmwareInstalledAt||'Unbekannt';";
     html += "document.getElementById('d-history').textContent=d.historyMinutes.toFixed(1)+' min';";
     html += "document.getElementById('d-samples').textContent=d.historySamples;";
     html += "document.getElementById('details-error').style.display='none';";
@@ -4865,6 +5896,15 @@ void startWebServer()
 
     server.on("/status", HTTP_GET, handleStatus);
 
+    server.on("/ota-status", HTTP_GET, handleOtaStatus);
+    server.on("/ota-notice-ack", HTTP_POST, handleOtaNoticeAck);
+    server.on("/ota-check", HTTP_POST, handleOtaCheck);
+    server.on("/ota-skip", HTTP_POST, handleOtaSkip);
+    server.on("/ota-update", HTTP_POST, handleOtaUpdate);
+    server.on("/ota-later", HTTP_POST, handleOtaLater);
+    server.on("/ota-rollback", HTTP_POST, handleOtaRollback);
+    server.on("/version", HTTP_GET, handleVersionManagement);
+
     server.on("/details", HTTP_GET, handleDetails);
 
     server.on("/history", HTTP_GET, handleGraph);
@@ -5001,6 +6041,10 @@ void processNormalWiFiConnection(unsigned long now)
 void WiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info)
 {
     if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
+        if (otaHealthCheckActive) {
+            otaWifiHealthy = true;
+            Serial.println("OTA-Prüfung: WLAN-Verbindung erfolgreich.");
+        }
         normalWiFiAttempt = 0;
         normalWiFiResetPending = false;
     }
@@ -5018,6 +6062,147 @@ void WiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info)
 
 
 // ============================================================
+// OTA-Rollback / Health-Check
+// ============================================================
+
+const char* otaImageStateName(esp_ota_img_states_t state)
+{
+    switch (state) {
+        case ESP_OTA_IMG_NEW: return "NEW";
+        case ESP_OTA_IMG_PENDING_VERIFY: return "PENDING_VERIFY";
+        case ESP_OTA_IMG_VALID: return "VALID";
+        case ESP_OTA_IMG_INVALID: return "INVALID";
+        case ESP_OTA_IMG_ABORTED: return "ABORTED";
+        case ESP_OTA_IMG_UNDEFINED: return "UNDEFINED";
+        default: return "UNKNOWN";
+    }
+}
+
+
+void beginOtaHealthCheckIfRequired()
+{
+    Serial.println();
+    Serial.println("=== OTA-Rollback-Diagnose ===");
+
+#if defined(CONFIG_APP_ROLLBACK_ENABLE) && CONFIG_APP_ROLLBACK_ENABLE
+    Serial.println("CONFIG_APP_ROLLBACK_ENABLE: aktiviert");
+#else
+    Serial.println("CONFIG_APP_ROLLBACK_ENABLE: NICHT aktiviert / nicht definiert");
+#endif
+
+#if defined(CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE) && CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+    Serial.println("CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE: aktiviert");
+#else
+    Serial.println("CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE: NICHT aktiviert / nicht definiert");
+#endif
+
+    const esp_partition_t* runningPartition =
+        esp_ota_get_running_partition();
+
+    if (runningPartition == nullptr) {
+        Serial.println("OTA-Prüfung: Aktive Firmware-Partition nicht ermittelbar.");
+        return;
+    }
+
+    Serial.print("Laufende Partition: ");
+    Serial.print(runningPartition->label);
+    Serial.print(" @ 0x");
+    Serial.println(runningPartition->address, HEX);
+
+    const esp_partition_t* bootPartition = esp_ota_get_boot_partition();
+    if (bootPartition != nullptr) {
+        Serial.print("Ausgewählte Boot-Partition: ");
+        Serial.print(bootPartition->label);
+        Serial.print(" @ 0x");
+        Serial.println(bootPartition->address, HEX);
+    }
+
+    esp_ota_img_states_t imageState = ESP_OTA_IMG_UNDEFINED;
+    esp_err_t result =
+        esp_ota_get_state_partition(runningPartition, &imageState);
+
+    Serial.print("esp_ota_get_state_partition(): ");
+    Serial.println(esp_err_to_name(result));
+
+    if (result != ESP_OK) {
+        Serial.println("OTA-Prüfung: Kein OTA-Pending-Status – normale Firmware.");
+        return;
+    }
+
+    Serial.print("Image-Status: ");
+    Serial.print(otaImageStateName(imageState));
+    Serial.print(" (");
+    Serial.print((int)imageState);
+    Serial.println(")");
+
+    if (imageState != ESP_OTA_IMG_PENDING_VERIFY) {
+        Serial.println("OTA-Prüfung: Kein Pending-Verify-Status – keine Validierung nötig.");
+        return;
+    }
+
+    otaHealthCheckActive = true;
+    otaHealthCheckStartedAt = millis();
+
+    Serial.println();
+    Serial.println("========================================");
+    Serial.println("OTA-Kandidatenfirmware erkannt.");
+    Serial.println("Health-Check gestartet (Zeitlimit: 120 Sekunden).");
+    Serial.println("Erforderlich: WLAN und erfolgreiche Vallox-Feuchtemessung.");
+    Serial.println("========================================");
+}
+
+
+void processOtaHealthCheck()
+{
+    if (!otaHealthCheckActive) {
+        return;
+    }
+
+    if (!OTA_TEST_FORCE_ROLLBACK && otaWifiHealthy && otaValloxHealthy) {
+        Serial.println("OTA-Prüfung erfolgreich. Firmware wird dauerhaft bestätigt.");
+
+        esp_err_t result =
+            esp_ota_mark_app_valid_cancel_rollback();
+
+        if (result == ESP_OK) {
+            otaHealthCheckActive = false;
+            otaSuccessNoticeActive = true;
+            otaSuccessNoticeUntil = millis() + 10000UL;
+            Serial.println("OTA-Firmware erfolgreich als gültig markiert.");
+            recordFirmwareInstallIfBuildChanged();
+        } else {
+            Serial.print("FEHLER beim Bestätigen der OTA-Firmware: ");
+            Serial.println(esp_err_to_name(result));
+        }
+
+        return;
+    }
+
+    if (millis() - otaHealthCheckStartedAt >= OTA_HEALTH_TIMEOUT_MS) {
+        if (OTA_TEST_FORCE_ROLLBACK) {
+            Serial.println("OTA-TEST: Gültigkeitsbestätigung absichtlich verweigert.");
+        } else {
+            Serial.println("OTA-Prüfung fehlgeschlagen: Health-Check-Zeitlimit überschritten.");
+        }
+        Serial.print("WLAN erfolgreich: ");
+        Serial.println(otaWifiHealthy ? "ja" : "nein");
+        Serial.print("Vallox-Feuchteantwort erfolgreich: ");
+        Serial.println(otaValloxHealthy ? "ja" : "nein");
+        Serial.println("Firmware wird verworfen; Rückkehr zur vorherigen Version.");
+
+        // Die vorherige Firmware liest diesen Hinweis nach dem Rollback aus NVS.
+        saveOtaRollbackNotice();
+
+        esp_err_t result =
+            esp_ota_mark_app_invalid_rollback_and_reboot();
+
+        Serial.print("Rollback-Aufruf zurückgekehrt: ");
+        Serial.println(esp_err_to_name(result));
+    }
+}
+
+
+// ============================================================
 // Setup
 // ============================================================
 
@@ -5029,6 +6214,13 @@ void setup()
     loadRestartInfo();
 
     Serial.begin(115200);
+    loadFirmwareInstallInfo();
+    loadOtaSnooze();
+    loadOtaRollbackNotice();
+
+    // Nur ein echter OTA-Pending-Verify-Start aktiviert den Health-Check.
+    // Normale USB-Uploads und Erststarts bleiben davon unberührt.
+    beginOtaHealthCheckIfRequired();
 
     // Den persistenten Zähler möglichst früh in jedem Boot erhöhen.
     Preferences bootPreferences;
@@ -5169,6 +6361,8 @@ void loop()
     processSerialCommands();
     const unsigned long now = millis();
 
+    processOtaHealthCheck();
+
     if (!bootCounterReset &&
         now - bootStartedAt >= BOOT_COUNTER_RESET_MS) {
         Preferences bootPreferences;
@@ -5216,6 +6410,14 @@ void loop()
                 Serial.println(WiFi.localIP());
             }
             updateHumidityHistory();
+            recordFirmwareInstallIfBuildChanged();
+
+            struct tm otaTime;
+            if (boostState == BOOST_NORMAL && getSystemTime(otaTime) &&
+                (!otaCheckDone ||
+                 now - lastOtaCheckAt >= OTA_CHECK_INTERVAL_MS)) {
+                checkOtaManifest();
+            }
         } else {
             networkServicesStarted = false;
             processNormalWiFiConnection(now);
